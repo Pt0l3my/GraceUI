@@ -67,6 +67,10 @@ bool HolderMail::active(std::uint32_t generation) const noexcept {
   return now != 0 && generation != 0 && static_cast<std::uint32_t>(now) == generation;
 }
 
+bool HolderMail::active_for(std::uint16_t owner, std::uint32_t generation) const noexcept {
+  return generation != 0 && active_.load(std::memory_order_acquire) == pack(owner, generation);
+}
+
 bool HolderMail::any() const noexcept { return active_.load(std::memory_order_acquire) != 0; }
 
 void HolderMail::post(const Mail& mail) noexcept {
@@ -142,7 +146,8 @@ bool HolderMail::pop(Box& box, Mail& out) {
   return box.ring.pop(out);
 }
 
-bool HolderMail::take(std::uint16_t owner, std::uint64_t token, Mail& out, std::uint32_t& dropped) {
+bool HolderMail::take(std::uint16_t owner, std::uint64_t token, Mail& out, std::uint32_t& dropped,
+                      std::uint32_t before) {
   Box* box = box_of(owner);
   if (box == nullptr || box->token.load(std::memory_order_acquire) != token) {
     return false;
@@ -151,7 +156,10 @@ bool HolderMail::take(std::uint16_t owner, std::uint64_t token, Mail& out, std::
   const std::uint64_t now = active_.load(std::memory_order_acquire);
   const std::uint32_t current =
       now != 0 && static_cast<std::uint16_t>(now >> 32) == owner ? static_cast<std::uint32_t>(now) : 0;
-  if (const std::uint64_t pending = box->pending_end.exchange(0, std::memory_order_acq_rel); pending != 0) {
+  const auto early = [&](std::uint32_t generation) { return before == 0 || generation < before; };
+  std::uint64_t pending = box->pending_end.load(std::memory_order_acquire);
+  if (pending != 0 && early(static_cast<std::uint32_t>(pending >> 32)) &&
+      (pending = box->pending_end.exchange(0, std::memory_order_acq_rel)) != 0) {
     out = Mail{};
     out.kind = MailKind::ended;
     out.generation = static_cast<std::uint32_t>(pending >> 32);
@@ -163,6 +171,11 @@ bool HolderMail::take(std::uint16_t owner, std::uint64_t token, Mail& out, std::
   while (pop(*box, mail)) {
     if (mail.kind != MailKind::ended && mail.panel == 0 && mail.generation != current) {
       continue;  // a holder that has ended: its events are gone, its end comes (a window's are kept: G46)
+    }
+    if (mail.panel == 0 && !early(mail.generation)) {
+      box->held = true;
+      box->next = mail;
+      return false;
     }
     const auto is_move = [](const Mail& m) {
       return m.kind == MailKind::pointer && m.button_event == 0 && m.wheel_x == 0.0f && m.wheel_y == 0.0f;

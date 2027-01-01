@@ -8364,6 +8364,257 @@ TEST_CASE("the window to choose from with the keys and a pad, long and short, em
   CHECK_FALSE(view.editing());
 }
 
+namespace {
+
+void type_words(PageView& view, std::string_view words) {
+  for (const char c : words) {
+    view.typed(static_cast<unsigned char>(c));
+  }
+}
+
+// The demo space's Lamps page with one more action about the chosen lamp, which asks for a second press, in the header or
+// in its first section.
+PageView lamps_with_remove(bool header) {
+  Json pages = Json::parse(test::space("demo").pages);
+  Json& lamps = page_of(pages, "demo.lamps");
+  const Json remove{{"id", "remove"}, {"label", "Remove this lamp"}, {"command", "lantern.trim"}, {"tone", "destructive"},
+                    {"confirm", "The lamp goes."}, {"key", "id"}};
+  if (header) {
+    lamps["actions"] = Json::array({remove});
+  } else {
+    lamps["tabs"][0]["sections"][0]["actions"].push_back(remove);
+  }
+  PageView view;
+  std::string why;
+  REQUIRE_MESSAGE(view.load(test::decoded<grace::protocol::SpacePages>(pages.dump()),
+                            test::decoded<grace::protocol::SettingsDescription>(test::space("demo").settings), why), why);
+  REQUIRE(view.open("demo.lamps"));
+  view.set_answers(true);
+  with_fixture_topics(view, "demo");
+  view.tick(10'000);
+  laid_out(view);
+  return view;
+}
+
+// The Folk page with the window open that changes the words of Ivo's third memory, `text` in place of them if given.
+PageView folk_changing(const Viewport& seen, const std::string& text = {}, int more = 0) {
+  PageView view = loaded("demo", "demo.folk");
+  view.set_answers(true);
+  with_fixture_topics(view, "demo");
+  view.tick(10'000);
+  const Json topics = demo_topics();
+  if (more > 0) {
+    for (const auto& [topic, was] : topics.items()) {
+      if (topic.rfind("lantern.folk", 0) == 0 && was.contains("rows")) {
+        Json longer = was;
+        for (int i = 0; i < more; ++i) {
+          Json row = was["rows"][0];
+          row["id"] = "x" + std::to_string(i);
+          row["name"] = "Folk " + std::to_string(i);
+          longer["rows"].push_back(row);
+        }
+        view.set_topic(topic, longer);
+      }
+    }
+  }
+  if (!text.empty()) {
+    Json recalled = topics.at("lantern.recalled/ivo");
+    for (Json& row : recalled["rows"]) {
+      if (row["id"] == "ivo-3") {
+        row["text"] = text;
+      }
+    }
+    view.set_topic("lantern.recalled/ivo", recalled);
+  }
+  const auto lay = [&] {
+    DisplayList list;
+    view.layout(seen, test::fonts(), list);
+  };
+  lay();
+  const std::string change = "row:lantern.recalled/ivo-3/change";
+  for (int i = 0; i < 6 && view.bounds_of(change).row.w == 0; ++i) {
+    press(view, Key::next_tab);
+    lay();
+  }
+  REQUIRE(tab_to(view, change));
+  lay();
+  press(view, Key::activate);
+  REQUIRE(view.capture_open());
+  lay();
+  return view;
+}
+
+}  // namespace
+
+TEST_CASE("what is asked about the chosen row goes with it, and its second press never takes the next one (D503, D535)") {
+  for (const bool header : {true, false}) {
+    CAPTURE(header);
+    PageView view = lamps_with_remove(header);
+    const std::string button = header ? "action:remove" : "section-action:burning/remove";
+    const auto click = [&] {
+      const Action out = view.pointer(at(Pointer::Kind::press, view.bounds_of(button).control));
+      view.pointer(at(Pointer::Kind::release, view.bounds_of(button).control));
+      return out;
+    };
+    const auto choose = [&](const std::string& row) {
+      for (const auto& [name, bounds] : view.all_bounds()) {
+        if (name.rfind("item:", 0) == 0 && name.ends_with("/" + row)) {
+          view.pointer(at(Pointer::Kind::press, bounds.row));
+          view.pointer(at(Pointer::Kind::release, bounds.row));
+          break;
+        }
+      }
+      REQUIRE(view.chosen() == row);
+    };
+    const std::string was = view.chosen();
+    CHECK(click().kind == Action::Kind::none);
+    CHECK(shows(laid_out(view), "Press again to confirm"));
+    Json body = demo_topics().at("lantern.lamps");
+    view.set_topic("lantern.lamps", body);  // said again as it was: the question stands
+    CHECK(shows(laid_out(view), "Press again to confirm"));
+    auto& rows = body["rows"];
+    rows.erase(std::find_if(rows.begin(), rows.end(), [&](const Json& row) { return row["id"] == was; }));
+    view.set_topic("lantern.lamps", body);
+    CHECK_FALSE(shows(laid_out(view), "Press again to confirm"));
+    const std::string now = view.chosen();
+    REQUIRE(now != was);
+    CHECK(click().kind == Action::Kind::none);  // asked anew, about the one chosen now
+    laid_out(view);
+    const Action sent = click();
+    REQUIRE(sent.kind == Action::Kind::command);
+    CHECK(sent.command.args == Json::object({{"confirm", true}, {"id", now}}));
+    // Refused: said with that lamp, and with no other.
+    view.take_sender();
+    view.refused(header ? PageView::of_page("action:remove", "demo.lamps") : PageView::of_page("burning/remove", "demo.lamps"),
+                 "It is bolted down.");
+    CHECK(shows(laid_out(view), "It is bolted down."));
+    const std::string other = rows[0]["id"] == now ? rows[1]["id"].get<std::string>() : rows[0]["id"].get<std::string>();
+    choose(other);
+    CHECK_FALSE(shows(laid_out(view), "It is bolted down."));
+    choose(now);
+    CHECK(shows(laid_out(view), "It is bolted down."));
+  }
+}
+
+TEST_CASE("with a window open, what lies under it takes no press, and its answer is its own button's (D495, D535)") {
+  // The list's scroll bar runs under the field, and the page's at the display's edge.
+  const Viewport seen{1920, 1080, 1.25f};
+  PageView view = folk_changing(seen, {}, 40);
+  const auto lay = [&] {
+    DisplayList list;
+    view.layout(seen, test::fonts(), list);
+    return list.dump();
+  };
+  const Rect field = view.bounds_of("words-field").control;
+  float caret = -1;
+  int still = 0;
+  for (float x = field.x + 12; x < field.x + 400; x += 24) {  // within its words: each press moves the caret
+    view.pointer(Pointer{Pointer::Kind::press, x, field.y + 24, 0});
+    view.pointer(Pointer{Pointer::Kind::release, x, field.y + 24, 0});
+    lay();
+    still += view.caret().x == caret ? 1 : 0;
+    caret = view.caret().x;
+  }
+  CHECK(still == 0);
+  PageView low = folk_changing(Viewport{1280, 500, 1});
+  DisplayList before;
+  DisplayList after;
+  low.pointer(Pointer{Pointer::Kind::press, 600, 490, 0});  // on nothing: the mouse has the word from now
+  low.pointer(Pointer{Pointer::Kind::release, 600, 490, 0});
+  low.layout(Viewport{1280, 500, 1}, test::fonts(), before);
+  low.pointer(Pointer{Pointer::Kind::press, 1272, 440, 0});
+  low.pointer(Pointer{Pointer::Kind::release, 1272, 440, 0});
+  low.layout(Viewport{1280, 500, 1}, test::fonts(), after);
+  CHECK(before.dump() == after.dump());
+
+  // The row goes while its words are being changed: the command is about it, and no other row's button answers for it.
+  Json body = demo_topics().at("lantern.recalled/ivo");
+  auto& rows = body["rows"];
+  rows.erase(std::find_if(rows.begin(), rows.end(), [](const Json& row) { return row["id"] == "ivo-3"; }));
+  view.set_topic("lantern.recalled/ivo", body);
+  lay();
+  CHECK(view.focused() != "row:lantern.recalled/ivo-3/change");
+  CHECK(view.acting() == "row:lantern.recalled/ivo-3/change");
+  type_words(view, " So.");
+  const Action sent = view.edit(EditInput{EditKey::enter});
+  REQUIRE(sent.kind == Action::Kind::command);
+  CHECK(sent.command.args["id"] == "ivo-3");
+  CHECK(view.take_sender() == "row:lantern.recalled/ivo-3/change");
+}
+
+TEST_CASE("a text far longer than its space takes: OK and Cancel stay in sight, and the lines about the caret (D536)") {
+  std::string words;
+  while (words.size() < 2'500) {
+    words += "The lamp was dark for an hour. ";
+  }
+  words += "The end.";
+  for (const Viewport& seen : {Viewport{1920, 1080, 1.5f}, Viewport{1280, 720, 1}, Viewport{1280, 800, 1.1f}}) {
+    CAPTURE(seen.height);
+    PageView view = folk_changing(seen, words);
+    const auto lay = [&] {
+      DisplayList list;
+      view.layout(seen, test::fonts(), list);
+      return list.dump();
+    };
+    std::string drawn = lay();
+    const Rect field = view.bounds_of("words-field").control;
+    CHECK(view.bounds_of("pick-ok").control.bottom() < seen.height);
+    CHECK(field.bottom() < view.bounds_of("pick-ok").control.y);
+    CHECK(view.caret().y > field.y);
+    CHECK(view.caret().bottom() < field.bottom());
+    CHECK(drawn.find("The end.") != std::string::npos);
+    const float low = view.caret().y;
+    view.edit(EditInput{EditKey::up});
+    lay();
+    CHECK(view.caret().y < low);  // the caret goes, and the lines stay while it is among them
+    for (int i = 0; i < 80; ++i) {
+      view.edit(EditInput{EditKey::up});
+    }
+    lay();
+    CHECK(view.caret().y > field.y);
+    CHECK(view.caret().y < field.y + 40 * seen.scale);  // the first line, at the top
+    const Action sent = view.pointer(at(Pointer::Kind::press, view.bounds_of("pick-cancel").control));
+    CHECK(sent.kind == Action::Kind::none);
+    CHECK_FALSE(view.capture_open());
+  }
+}
+
+TEST_CASE("typing while the window asks looks for another, and what was asked goes (D502, D535)") {
+  PageView view = loaded("demo", "demo.lamps");
+  view.set_answers(true);
+  with_fixture_topics(view, "demo");
+  view.tick(10'000);
+  REQUIRE(tab_to(view, "section-action:burning/glass"));
+  press(view, Key::activate);
+  laid_out(view);
+  type_words(view, "ribbed");
+  REQUIRE(view.edit(EditInput{EditKey::enter}).command.args["value"] == "ribbed");
+  view.capture_answered(false, true, "Ribbed glass is for the fog. Use it all the same?");
+  CHECK(laid_out(view).find("Use it all the same?") != std::string::npos);
+  for (int i = 0; i < 6; ++i) {
+    view.edit(EditInput{EditKey::backspace});
+  }
+  type_words(view, "clear");
+  CHECK(laid_out(view).find("Use it all the same?") == std::string::npos);
+  const Action sent = view.edit(EditInput{EditKey::enter});
+  REQUIRE(sent.kind == Action::Kind::command);
+  CHECK(sent.command.args["value"] == "clear");
+  CHECK_FALSE(sent.command.args.contains("confirm"));
+
+  // A choice whose value is a number is none, as in the browser; and an accent alone finds nothing.
+  view.answered(view.take_sender(), PageView::Answer::taken);
+  view.capture_answered(true, false, "");
+  view.tick(20'000);
+  view.set_topic("lantern.glasses", Json{{"choices", Json::array({Json{{"value", 7}, {"label", "Seven"}},
+                                                                  Json{{"value", "eight"}, {"label", "Eight"}}})}});
+  laid_out(view);
+  press(view, Key::activate);
+  const std::string drawn = laid_out(view);
+  CHECK(shows(drawn, "Eight"));
+  CHECK_FALSE(shows(drawn, "Seven"));
+  CHECK(view.search("\u0301").empty());
+}
+
 TEST_CASE("a page's action about the chosen row carries its id, and waits while none is chosen (D503)") {
   Json pages = Json::parse(test::space("demo").pages);
   Json& lamps = page_of(pages, "demo.lamps");

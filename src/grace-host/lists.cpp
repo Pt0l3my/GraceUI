@@ -57,6 +57,7 @@ struct Said {
   std::uint32_t kind = 0;  // GRACEUI_EVENT_LIST or _INPUT_ENDED
   std::uint32_t what = 0;  // GRACEUI_LIST_*, or why it ended
   std::string id;
+  std::uint32_t generation = 0;  // the holder it is of
 };
 
 // What a mod asked of a panel and GraceUI's thread has not taken yet.
@@ -81,6 +82,7 @@ struct Shared {
   std::array<Asked, kMaxPanels> asked;
   std::vector<Held> granted;  // not yet taken by GraceUI's thread; with panel 0, one that is no longer the lists'
   Held holding;               // the newest of them, as the mods' threads left it
+  std::uint32_t over = 0;     // the newest holder whose mod has heard its end: nothing more of it or of one before it
   std::array<std::deque<Said>, grace::abi::kMaxConsumers + 1> said;
 };
 
@@ -136,21 +138,32 @@ Own& own() {
   return *o;
 }
 
+// Under the lock.
+void say_locked(Shared& s, const Held& to, std::uint32_t kind, std::uint32_t what, std::string id) {
+  if (to.generation <= s.over) {
+    return;  // its end was said as the next holder came (superseded): that is the last of it
+  }
+  if (kind == GRACEUI_EVENT_INPUT_ENDED) {
+    s.over = to.generation;
+  }
+  std::deque<Said>& waiting = s.said[to.owner];
+  if (waiting.size() >= kWaitingMax) {
+    // A mod that never polls: a choice made long ago goes, never a holder's end.
+    const auto old = std::find_if(waiting.begin(), waiting.end(),
+                                  [](const Said& one) { return one.kind == GRACEUI_EVENT_LIST; });
+    if (old == waiting.end()) {
+      return;
+    }
+    waiting.erase(old);
+  }
+  waiting.push_back(Said{to.consumer, to.panel, kind, what, std::move(id), to.generation});
+}
+
 void say(const Held& to, std::uint32_t kind, std::uint32_t what, std::string id) {
   Shared& s = shared();
   {
     const std::lock_guard<std::mutex> guard(s.lock);
-    std::deque<Said>& waiting = s.said[to.owner];
-    if (waiting.size() >= kWaitingMax) {
-      // A mod that never polls: a choice made long ago goes, never a holder's end.
-      const auto old = std::find_if(waiting.begin(), waiting.end(),
-                                    [](const Said& one) { return one.kind == GRACEUI_EVENT_LIST; });
-      if (old == waiting.end()) {
-        return;
-      }
-      waiting.erase(old);
-    }
-    waiting.push_back(Said{to.consumer, to.panel, kind, what, std::move(id)});
+    say_locked(s, to, kind, what, std::move(id));
   }
   wake::signal(to.owner);
 }
@@ -457,12 +470,6 @@ void lay_out(Shown& shown, std::uint32_t index, const Look& look) {
   atlas::white_pixel(atlas.white_u, atlas.white_v);
   grace::abi::DrawListBuffers& buffers = panels.lists(index);
   const grace::abi::SpinGuard guard(buffers.writer_lock());
-  // Under the writer's lock, as a mod's submit is: a list its mod took away meanwhile, perhaps because of the very choice
-  // this layout shows, is never drawn over what the mod draws there now.
-  if (!panels.alive(index, shown.panel) || !has_list(index, shown.panel) ||
-      panels.set_size(shown.consumer, shown.panel, shown.width, shown.height) != grace::abi::PanelResult::ok) {
-    return;
-  }
   grace::abi::DrawListData& out = buffers.back();
   grace::draw::tessellate(shown.list, look.clear ? grace::tokens::kClear.colour : grace::tokens::kGrace.colour, atlas,
                           out, 0, 0, shown.stands);
@@ -470,7 +477,13 @@ void lay_out(Shown& shown, std::uint32_t index, const Look& look) {
   out.atlas_generation = atlas::generation();
   out.placed_x = 0.0f;
   out.placed_y = 0.0f;
-  buffers.publish();
+  // Under the writer's lock, as a mod's submit is: a list its mod took away meanwhile, perhaps because of the very choice
+  // this layout shows, is never drawn over what the mod draws there now. And its new size only once it is ready to be
+  // seen, or a picture in between would have the old list in a panel of the new size (D534).
+  if (panels.alive(index, shown.panel) && has_list(index, shown.panel) &&
+      panels.set_size(shown.consumer, shown.panel, shown.width, shown.height) == grace::abi::PanelResult::ok) {
+    buffers.publish();
+  }
 }
 
 void serve_all() {
@@ -583,13 +596,55 @@ void granted(GraceUiConsumer consumer, std::uint32_t owner, std::uint32_t index,
   {
     const std::lock_guard<std::mutex> guard(s.lock);
     // Asked again without the flag, or given a list while its mod heard its events: the mod still does.
-    told = told || (s.holding.generation == generation ? s.holding.told : input::holder_mail()->active(generation));
+    told = told || (s.holding.generation == generation
+                        ? s.holding.told
+                        : input::holder_mail()->active_for(static_cast<std::uint16_t>(owner), generation));
     s.holding = Held{generation, index, panel, consumer, owner, told};
     s.granted.push_back(s.holding);
   }
   input::holder_mail()->enable(kOwner, kMailToken, generation);
   input::holder_mail_enabled(generation);
   hooks::wake();
+}
+
+void superseded(std::uint32_t generation) {
+  if (!g_any.load(std::memory_order_acquire)) {
+    return;
+  }
+  Shared& s = shared();
+  std::uint32_t owner = 0;
+  {
+    const std::lock_guard<std::mutex> guard(s.lock);
+    const Held was = s.holding;
+    if (was.panel == 0 || was.generation >= generation) {
+      return;
+    }
+    s.holding = Held{};
+    if (was.told && was.generation > s.over) {
+      const grace::input::LastClose last = input::capture().last_close();
+      const bool its = last.holder.generation == was.generation && last.why != grace::input::Closed::none;
+      say_locked(s, was, GRACEUI_EVENT_INPUT_ENDED,
+                 its ? static_cast<std::uint32_t>(last.why) : std::uint32_t{GRACEUI_CLOSED_RELEASED}, {});
+      owner = was.owner;
+    }
+  }
+  if (owner != 0) {
+    wake::signal(owner);
+  }
+}
+
+std::uint32_t waiting_of(GraceUiConsumer consumer, std::uint32_t owner) noexcept {
+  if (!g_any.load(std::memory_order_acquire) || owner > grace::abi::kMaxConsumers) {
+    return 0;
+  }
+  Shared& s = shared();
+  const std::lock_guard<std::mutex> guard(s.lock);
+  for (const Said& one : s.said[owner]) {
+    if (one.consumer == consumer) {
+      return one.generation;
+    }
+  }
+  return 0;
 }
 
 bool let_go(std::uint32_t generation) {

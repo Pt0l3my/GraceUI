@@ -109,6 +109,27 @@ TEST_CASE("a new grant to the same mod: the old holder's end, then the new holde
   CHECK(got[1].key == 'B');
 }
 
+TEST_CASE("what came before another holder alone, for that one's events wait elsewhere (D534)") {
+  HolderMail mail;
+  Mail one;
+  std::uint32_t dropped = 0;
+  mail.enable(kOwner, kToken, 5);
+  CHECK(mail.active_for(kOwner, 5));
+  CHECK_FALSE(mail.active_for(kOwner, 4));
+  CHECK_FALSE(mail.active_for(kOwner + 1, 5));
+  mail.end(5, 1);
+  CHECK_FALSE(mail.active_for(kOwner, 5));
+  mail.enable(kOwner, kToken, 7);  // holder 6 was a list's, whose events GraceUI keeps
+  mail.post(key(7, 'B'));
+  REQUIRE(mail.take(kOwner, kToken, one, dropped, 6));
+  CHECK(one.generation == 5);
+  CHECK_FALSE(mail.take(kOwner, kToken, one, dropped, 6));
+  CHECK_FALSE(mail.take(kOwner, kToken, one, dropped, 6));  // it waits, and isn't lost by being asked for
+  REQUIRE(mail.take(kOwner, kToken, one, dropped));
+  CHECK(one.key == 'B');
+  CHECK_FALSE(mail.take(kOwner, kToken, one, dropped));
+}
+
 TEST_CASE("only the mod's own connection takes its mail; a new connection starts empty") {
   HolderMail mail;
   mail.enable(kOwner, kToken, 5);

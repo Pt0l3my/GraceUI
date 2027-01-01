@@ -151,6 +151,9 @@ TapAnswer hold_back(std::uint32_t owner) noexcept {
   if (const grace::input::Holder holder = capture.holder(); holder.holds() && holder.owner != mod) {
     return TapAnswer::input_held;
   }
+  if (g_taps.under_way_for_another(mod)) {
+    return TapAnswer::under_way;  // the lit line may still move
+  }
   if (!capture.hold_back(mod, input::now_ms())) {
     return capture.withheld(0) ? TapAnswer::under_way : TapAnswer::too_many;
   }

@@ -32,6 +32,7 @@ struct Game {
   KeyBits real;             // what the player holds
   std::uint8_t button = 0;  // their mouse's first button
   std::uint16_t pad = 0;    // their pad's buttons
+  std::uint16_t chord = 0;  // what the chords hide of them after the ledger
   std::int64_t now = kStart;
   bool was_down = false;
   bool was_e = false;
@@ -53,6 +54,8 @@ struct Game {
     p.buttons = pad;
     std::uint32_t packet = 1;
     pads.filter(0, packet, p, capture, now);
+    p.buttons = static_cast<std::uint16_t>(p.buttons & ~chord);
+    pads.handed(0, p);
     std::uint8_t state[256] = {};
     for (int k = 0; k < 256; ++k) {
       state[k] = real.test(static_cast<Key>(k)) ? 0x80 : 0;
@@ -300,6 +303,67 @@ TEST_CASE("The choice: only while the player's input is held back, whose keys th
   CHECK(game.chosen == 0);
 }
 
+TEST_CASE("Held back, looked at and chosen in one go, whatever the player was holding (D533)") {
+  Game game;
+  SUBCASE("a key") { game.real.set(kW); }
+  SUBCASE("the very key that chooses") { game.real.set(kE); }
+  SUBCASE("a mouse button") { game.button = 0x80; }
+  SUBCASE("a pad's button") { game.pad = 0x1000; }
+  game.read();
+  game.read();
+  game.chosen = -1;
+  CHECK(game.ask(Tap::down, kDown) == TapAnswer::player);  // nothing is held back: theirs reaches the game
+  REQUIRE(game.capture.hold_back(kMod, game.now));
+  CHECK(game.ask(Tap::choose, kE) == TapAnswer::taken);  // before the game's next read
+  game.read();
+  CHECK_FALSE(game.was_e);  // everything up first, so that what follows is a press of its own
+  CHECK(game.chosen == -1);
+  for (int i = 0; i < 10; ++i) {
+    game.read();
+  }
+  CHECK(game.chosen == 0);
+  CHECK(game.ended == 1);
+  CHECK(game.last.end == TapEnd::given);
+  CHECK_FALSE(game.was_e);  // still held by the player, perhaps: hidden until let go
+}
+
+TEST_CASE("Held back for one mod, another's taps are refused, and one under way stops (D533)") {
+  Game game;
+  REQUIRE(game.capture.hold_back(kMod, game.now));
+  CHECK(game.ask(Tap::down, kDown, kOther) == TapAnswer::under_way);
+  CHECK(game.ask(Tap::choose, kE, kOther) == TapAnswer::under_way);
+  CHECK(game.ask(Tap::down, kDown) == TapAnswer::taken);  // the one that looks may still move
+  CHECK(game.taps.under_way_for_another(kOther));
+  CHECK_FALSE(game.taps.under_way_for_another(kMod));
+  game.capture.end_hold_back(kMod, game.now);
+  for (int i = 0; i < 60; ++i) {
+    game.read();
+  }
+  CHECK(game.line == 1);
+  // Asked on another thread at the same moment: the tap stops before the game reads it.
+  CHECK(game.ask(Tap::down, kDown, kOther) == TapAnswer::taken);
+  REQUIRE(game.capture.hold_back(kMod, game.now));
+  game.read();
+  CHECK(game.last.end == TapEnd::stopped);
+  CHECK(game.last.owner == kOther);
+  CHECK(game.line == 1);
+}
+
+TEST_CASE("A pad chord held down hides its buttons, so it is nothing the game sees (D533)") {
+  Game game;
+  game.pad = 0x4100;
+  game.chord = 0x4100;
+  game.read();
+  CHECK(game.ask(Tap::down, kDown) == TapAnswer::taken);
+  for (int i = 0; i < 10; ++i) {
+    game.read();
+  }
+  CHECK(game.line == 1);
+  game.chord = 0;  // one of them given back to the game
+  game.read();
+  CHECK(game.ask(Tap::down, kDown) == TapAnswer::player);
+}
+
 TEST_CASE("Held back and nothing chosen: 150 ms, then the player's again, and not at once once more") {
   Game game;
   game.read();
@@ -376,6 +440,12 @@ TEST_CASE("The keys a tap may be") {
                         kF5, Key{0x44}, Key{0x57}, Key{0x58}, Key{0xB7}, Key{0xDB}, Key{0xDC}, Key{0xDD}, Key{0xDE}}) {
     CAPTURE(static_cast<int>(key));
     CHECK_FALSE(tap_key(key));
+  }
+}
+
+TEST_CASE("No function key is a tap, to the last of them") {
+  for (const int key : {0x3B, 0x44, 0x57, 0x58, 0x64, 0x66, 0x67, 0x6A, 0x6E, 0x76}) {
+    CHECK_FALSE(tap_key(static_cast<Key>(key)));
   }
 }
 

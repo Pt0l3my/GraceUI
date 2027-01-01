@@ -155,6 +155,9 @@ constinit grace::abi::SpinLock g_words_lock;
 constinit grace::input::MouseWords g_words{};
 constinit std::uint32_t g_words_holder = 0;
 constinit std::uint8_t g_words_down = 0;           // the buttons as DirectInput last had them
+constinit const void* g_words_device = nullptr;    // the DirectInput mouse listened to, and when it was last read
+constinit std::int64_t g_words_read_at = 0;
+constexpr std::int64_t kDeviceSilentMs = 1000;     // not read for so long: another is listened to
 constinit std::atomic<bool> g_words_raw{false};    // raw input has given the mouse's word: DirectInput's is the same one
 enum class Lost : std::uint8_t { none, wheel, button };
 constinit std::atomic<Lost> g_words_lost{Lost::none};  // a word given for want of its message: GraceUI's thread looks where
@@ -732,7 +735,7 @@ void raw_mouse(std::uint16_t flags, std::int16_t travel) noexcept {
   g_words_lock.unlock();
 }
 
-void direct_mouse(const std::uint8_t (&buttons)[8], std::int32_t travel) noexcept {
+void direct_mouse(const void* device, const std::uint8_t (&buttons)[8], std::int32_t travel) noexcept {
   if (g_words_raw.load(std::memory_order_relaxed)) {
     return;  // raw input tells the same
   }
@@ -744,7 +747,13 @@ void direct_mouse(const std::uint8_t (&buttons)[8], std::int32_t travel) noexcep
   const Holder holder = g_capture.holder();
   const std::int64_t now = now_ms();
   g_words_lock.lock();
-  const bool same = g_words_holder == holder.generation;
+  if (device != g_words_device && g_words_device != nullptr && now - g_words_read_at < kDeviceSilentMs) {
+    g_words_lock.unlock();
+    return;  // another mod's mouse beside the game's: each notch would count twice
+  }
+  const bool same = g_words_holder == holder.generation && device == g_words_device;
+  g_words_device = device;
+  g_words_read_at = now;
   const std::uint8_t changed = same ? static_cast<std::uint8_t>(down ^ g_words_down) : std::uint8_t{0};
   g_words_down = down;  // a new holder's first read says only what is held already
   if (mouse_holder(holder)) {

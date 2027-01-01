@@ -756,7 +756,7 @@ function Table({ space, block, body, empty, paged, own, barKey }: {
               );
             };
             const buttons = actions.filter((a) => named(r[a.key]) && r[a.key] !== "").map((a) => (  // no key, none (D209)
-              <button type="button" key={a.id}
+              <button type="button" key={`${a.id}/${String(r[a.key])}`}  // its own row's: the next one's shows no mark of it
                       class={`button button--small button--${a.tone === "destructive" ? "danger" : a.tone}`}
                       aria-label={rowName !== null ? `${a.label}: ${rowName}` : a.label}
                       data-focus={`row:${base}/${stopKey(r, a.key, bar.order[n]!)}/${a.id}`}

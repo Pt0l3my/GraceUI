@@ -34,8 +34,8 @@ All of them are in the game's own units, metres. What GraceUI then does:
   fast display): GraceUI keeps the last few places, and draws the screen as it stood one of the game's frames ago,
   between the two on either side of that moment. So give a place in every one of the game's frames, as soon as the
   camera is read, and never from a slower thread. A mod with no code in the game's frames does as well with a thread that
-  looks at the camera every 2 ms and gives a place as soon as it has moved (and one every 100 ms or so where nothing
-  moves): in a steady turn no step is a tenth longer or shorter than another, and the screen is 20 ms behind. Read every
+  looks at the camera every 2 ms and gives a place as soon as it has moved, and the same place again every 100 ms or so
+  where nothing moves, which keeps the screen in sight and is no measure of how often places come: in a steady turn no step is a tenth longer or shorter than another, and the screen is 20 ms behind. Read every
   33 ms, some steps are half as long again, and it is 50 ms behind. Where the camera or the person jumps, the screen
   jumps with them.
 - **From behind**, from its edge or from high above, it fades out, between 65 and 80 degrees off its face. A screen that
@@ -85,6 +85,9 @@ whenever something in it changes:
 | `off`, `why` | Faint, and pressed for nothing; and why, in the note's place (120) |
 | `marked` | In gold, wherever the focus is: the one being talked about |
 
+Every word is shown: a row is as high as its words need. Where a row, or the question over the first one, is higher than
+the screen, Up and Down read on before they move the focus.
+
 Only the `title`, and of each row its `id` and `label`, must be there. The whole is UTF-8, 64 KiB at the most. A
 member GraceUI doesn't know is passed over; anything else wrong refuses the list, and the log says where, never what.
 
@@ -115,6 +118,9 @@ it away with a null when the goods are closed: until then its pictures stay on t
 anywhere. Take it away too before a sheet whose numbers mean other goods: while a sheet is on its way, a few frames, a
 list is drawn with the one before it. A sheet that only gains pictures keeps its numbers, and needs no null.
 
+The name has as many lines as the longest in the grid needs, and so has the note as long as two lines of goods stay in
+sight: on a small display keep notes under some 250 characters.
+
 The arrows go through the goods, left and right too; Q and E, or LB and RB, turn the tabs; the one under the mouse is
 looked at, and Enter chooses the one looked at. A grid takes no `text`, and draws no row's `icon`. It takes up to 24
 tabs: where they don't all fit, some are shown, and they move with the open one. A mod that names `list-pictures` with `world-panels` and `list-panels` in its `caps` has the grid's letters
@@ -132,7 +138,8 @@ A question with its two or three answers is a list too: the question in `text`, 
 the player has to choose. Give each question's answers ids of their own, for the focus stays on a row by its id.
 
 - **Its size is GraceUI's.** 460 px wide by the Menu size, and as high as it needs, up to 46 % of the display's height;
-  then the rows scroll. A grid is as wide as its columns, and up to 80 % of the display's height. `set_panel_bounds` still moves a list that lies on the display. `submit` is refused.
+  then the rows scroll. A grid is as wide as its columns, and up to 80 % of the display's height. `set_panel_bounds` still moves a list that lies on the display. `submit` and
+  `set_on_present` are refused.
 - **Say that you use it.** A mod that names `world-panels` and `list-panels` among its `caps` when it connects has the
   letters of its lists baked larger for them, and they stay crisp on a tilted screen. Without that the menu's own letters
   serve, a little softer. A mod that draws a standing panel itself does the same with a face twice as large as it draws.

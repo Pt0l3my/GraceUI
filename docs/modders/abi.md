@@ -367,8 +367,8 @@ holds the rules.
   game's frames; a null place lays it on the display again. `GRACEUI_OK`; `GRACEUI_REFUSED` for a panel not the mod's, a
   window, or a place that no camera or person could have.
 - **`set_panel_list(consumer, panel_id, json, length)`**: a list GraceUI draws on the panel and takes the input for; null
-  with a length of 0 takes it away. `GRACEUI_OK`; `GRACEUI_REFUSED` for a panel not the mod's, a window, a list that is
-  not as it should be, or a mod built before 1.27.
+  with a length of 0 takes it away. `GRACEUI_OK`; `GRACEUI_REFUSED` for a panel not the mod's, a window, one that an
+  `on_present` callback draws, a list that is not as it should be, or a mod built before 1.27.
 - **`set_list_pictures(consumer, &sheet)`** (1.28, cap `list-pictures`, D524): the pictures of the mod's lists, one sheet
   for them all; null takes them away. `GRACEUI_OK`; `GRACEUI_REFUSED` for a sheet past 2,048 pixels a side, cells of less
   than 16 or more than 512 pixels or larger than the sheet, rows too short or no pixels; `GRACEUI_FULL` while two other
@@ -451,7 +451,7 @@ pointer given back to it as is. Setting one closes the mod's registration window
 | Answer | When |
 |---|---|
 | `GRACEUI_OK` | Set, replaced or cleared |
-| `GRACEUI_REFUSED` | A panel not the mod's, a hook null or below its size, capacities outside their bounds, a callback set while the mod's are suspended (clearing one is taken), or a call from inside a callback |
+| `GRACEUI_REFUSED` | A panel not the mod's, or with a list (`set_panel_list`), a hook null or below its size, capacities outside their bounds, a callback set while the mod's are suspended (clearing one is taken), or a call from inside a callback |
 | `GRACEUI_FULL` | 4 callbacks a mod, or 8 in the session |
 
 The callback's contract and its budget are in [Threads and budgets](threads.md#on_present).

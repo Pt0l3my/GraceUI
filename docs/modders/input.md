@@ -350,7 +350,7 @@ the key the player has for it in the game, a Windows virtual key. It is answered
 | `GRACEUI_TAP_NOT_ALLOWED` | The player has not allowed the mod |
 | `GRACEUI_TAP_INPUT_HELD` | Another mod, or GraceUI's menu, holds input |
 | `GRACEUI_TAP_PLAYER` | The player holds a key, a mouse button or a pad's control that the game sees |
-| `GRACEUI_TAP_UNDER_WAY` | The last tap is not over |
+| `GRACEUI_TAP_UNDER_WAY` | The last tap is not over, or the player is held back for another mod |
 | `GRACEUI_TAP_NOT_HELD_BACK` | The choice, while a key of the player's could reach the game |
 | `GRACEUI_TAP_TOO_MANY` | 40 taps within 10 s, or held back within the last half second |
 | `GRACEUI_TAP_NOT_NOW` | Danger, a loading screen, the game's window not in front, or GraceUI not drawing |
@@ -365,8 +365,11 @@ so it never arrived; `_STOPPED`, by danger, a load, the window left or another h
 - **With your panel open**, holding the keyboard, the mouse and the pad, there is nothing more to do. The player's keys
   are your panel's, and the taps reach the game all the same.
 - **With no panel**, `hold_back_player(consumer, &answer)` keeps them from the game for 150 ms, and to the end of a choice
-  taken within them. It is no holder: no pointer, no events, and the menu's key and the hotkeys work as ever. What the
-  player still holds at its end stays hidden from the game until they let go.
+  taken within them. Look at the lit line and ask at once: what the player held until then is up for the game before the
+  tap comes (before GraceUI 0.2.199 such an ask could be answered `GRACEUI_TAP_PLAYER` until the game's next read: ask
+  again then, within the 150 ms). No other mod's tap is taken meanwhile. It is no holder: no pointer, no events, and the
+  menu's key and the keyboard's hotkeys work as ever; a pad chord does nothing meanwhile. What the player still holds at
+  its end stays hidden from the game until they let go.
 
 **What GraceUI can't see, and you must:** which list is up, which line is lit, and that nothing has changed since you
 looked. So look before each tap and after it; give up when a line is not where it should be; and within the holding back,

@@ -343,6 +343,11 @@ bool Capture::held_back_for(std::uint16_t owner) const noexcept {
   return word != 0 && word != kBackEnding && static_cast<std::uint16_t>(word) == owner;
 }
 
+bool Capture::held_back_for_another(std::uint16_t owner) const noexcept {
+  const std::uint64_t word = back_.load(std::memory_order_acquire);
+  return word != 0 && word != kBackEnding && static_cast<std::uint16_t>(word) != owner;
+}
+
 Holder Capture::tick(std::int64_t now_ms) noexcept {
   if (const std::uint64_t back = back_.load(std::memory_order_acquire);
       back != 0 && back != kBackEnding && now_ms >= static_cast<std::int64_t>(back >> 16)) {

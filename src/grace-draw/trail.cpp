@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
 
 namespace grace::draw {
 namespace {
@@ -40,6 +41,11 @@ WorldPlace between(const WorldPlace& a, const WorldPlace& b, float t) noexcept {
   return p;
 }
 
+bool same_place(const WorldPlace& a, const WorldPlace& b) noexcept {
+  static_assert(sizeof(WorldPlace) % sizeof(float) == 0 && alignof(WorldPlace) == alignof(float));  // nothing between
+  return std::memcmp(&a, &b, sizeof a) == 0;
+}
+
 bool is_cut(const WorldPlace& a, const WorldPlace& b) noexcept {
   return dot(a.forward, b.forward) < kTrailCutTurn || dot(a.up, b.up) < kTrailCutTurn || far(a.camera, b.camera) ||
          far(a.beside, b.beside) || far(a.faces, b.faces);
@@ -58,21 +64,37 @@ void Trail::take(const PlacedPanel& newest) noexcept {
       return;
     }
     const std::int64_t gap = newest.at_us - last.at_us;
+    if (gap > 0 && same_place(newest.place, last.place)) {
+      return;  // nothing moved: heard, and no measure of the beat, however often a mod says so (D532)
+    }
     if (gap <= 0) {
       count_ = 0;  // a clock that went back: nothing before it counts
-    } else if (gap <= kTrailGapUs) {
+    } else if (gap > kTrailGapUs) {
+      // It stood, and sets off: there until a beat ago, so that its first step is as long as those after it.
+      if (need_us_ > 0) {
+        PlacedPanel stood = last;
+        stood.at_us = newest.at_us - static_cast<std::int64_t>(need_us_);
+        keep(stood);
+      }
+    } else {
       const auto said = static_cast<float>(gap);
-      gap_us_ = gap_us_ > 0 ? gap_us_ + (said - gap_us_) * 0.1f : said;
+      // The first is no more than a guess: one that came late would hold the panel back for a second and more.
+      const bool first = gap_us_ <= 0;
+      gap_us_ = first ? std::min(said, kTrailFirstUs) : gap_us_ + (said - gap_us_) * 0.1f;
       // The next place has to be there when the last one is drawn. A single late one is a hitch: the panel holds then.
-      const float need = std::min(said, 1.5f * gap_us_);
+      const float need = first ? gap_us_ : std::min(said, 1.5f * gap_us_);
       need_us_ = need > need_us_ ? need : need_us_ + (need - need_us_) * 0.02f;
     }
   } else {
     count_ = 0;
     gap_us_ = need_us_ = delay_us_ = 0;
   }
+  keep(newest);
+}
+
+void Trail::keep(const PlacedPanel& place) noexcept {
   newest_ = (newest_ + 1) % kept_.size();
-  kept_[newest_] = newest;
+  kept_[newest_] = place;
   count_ = std::min(count_ + 1, kept_.size());
 }
 

@@ -301,6 +301,119 @@ TEST_CASE("a question stands whole over its answers, scrolls with them, and may 
   CHECK(refused(R"({"title": "A", "text": 4})") == "text: not text");
 }
 
+TEST_CASE("a question longer than the screen is read to its beginning by the keys, and nothing unseen is chosen (D536)") {
+  std::string text;
+  while (text.size() < 950) {
+    text += "The harbour master asks whether the lamp was lit. ";
+  }
+  for (const float ui : {1.0f, 1.25f, 1.5f}) {
+    CAPTURE(ui);
+    ListView view;
+    view.set(body(R"({"title": "Orla", "back": false, "text": ")" + text + R"(", "rows": [{"id": "a", "label": "Yes"},
+                  {"id": "b", "label": "No"}]})"));
+    view.set_held(true);
+    const auto lay = [&] { return laid(view, std::round(460 * ui), std::round(0.46f * 1080), ui); };
+    lay();
+    REQUIRE(view.scroll() > 0);  // it opens on its answers
+    CHECK(view.focused() == "a");
+    int presses = 0;
+    while (view.scroll() > 0 && presses < 20) {
+      press(view, presses % 2 == 0 ? Key::up : Key::previous_page);
+      lay();
+      ++presses;
+    }
+    CHECK(view.scroll() == 0);
+    CHECK(presses <= 4);
+    CHECK(view.focused() == "a");
+    // Down goes on reading, to the first answer, and only then to the next.
+    press(view, Key::down);
+    lay();
+    CHECK(view.scroll() > 0);
+    CHECK(view.focused() == "a");
+    for (int i = 0; i < 20 && view.focused() == "a"; ++i) {
+      press(view, Key::down);
+      lay();
+    }
+    CHECK(view.focused() == "b");
+    // Read from its beginning by the wheel, no answer in sight: Enter shows the one in focus, and the next one chooses.
+    for (int i = 0; i < 60; ++i) {
+      press(view, Key::scroll_up);
+    }
+    lay();
+    REQUIRE(view.scroll() == 0);
+    CHECK(press(view, Key::activate).kind == Kind::none);
+    lay();
+    CHECK(view.scroll() > 0);
+    const ListAnswer chosen = press(view, Key::activate);
+    CHECK(chosen.kind == Kind::row);
+    CHECK(chosen.id == "b");
+  }
+}
+
+TEST_CASE("no word a list may have is cut: a row grows with them, and a grid makes room for them (D536)") {
+  const auto words = [](std::size_t n) {
+    std::string out;
+    for (int i = 0; out.size() < n; ++i) {
+      out += "w" + std::to_string(i) + " and then ";
+    }
+    out.resize(n);
+    if (out.back() == ' ') {
+      out.back() = '.';
+    }
+    return out;
+  };
+  const auto cut = [](const DisplayList& list) {
+    return std::count_if(list.items.begin(), list.items.end(),
+                         [](const Item& item) { return item.shape == Shape::text && item.text_width > 0; });
+  };
+  for (const float ui : {1.0f, 1.25f, 1.5f}) {
+    CAPTURE(ui);
+    const std::string row = R"({"id": "a", "label": ")" + words(200) + R"(", "note": ")" + words(400) + R"(", "value": "1,200"})";
+    ListView view;
+    view.set(body(R"({"title": "Orla", "rows": [)" + row + R"(, {"id": "b", "label": "A wick"}]})"));
+    view.set_held(true);
+    const auto lay = [&] {
+      return laid(view, std::round(view.design_width() * ui), std::round(view.most_high() * 1080), ui);
+    };
+    CHECK(cut(lay()) == 0);
+    for (int i = 0; i < 8 && view.focused() == "a"; ++i) {  // higher than the screen perhaps: read, then on
+      press(view, Key::down);
+      lay();
+    }
+    CHECK(view.focused() == "b");
+
+    // A name as long as names are with the longest words there may be of it; and, where there is room, the longest name.
+    const std::string good = R"({"id": "a", "label": ")" + words(ui > 1 ? 70 : 200) + R"(", "note": ")" + words(400) +
+                             R"(", "value": "1,200"})";
+    std::string goods = R"({"title": "Orla", "layout": "grid", "rows": [)" + good;
+    for (int i = 0; i < 24; ++i) {
+      goods += R"(, {"id": "g)" + std::to_string(i) + R"(", "label": "A wick", "note": "For a lamp.", "value": "4"})";
+    }
+    ListView grid;
+    grid.set(body(goods + "]}"));
+    grid.set_held(true);
+    const auto lay_grid = [&] {
+      return laid(grid, std::round(grid.design_width() * ui), std::round(grid.most_high() * 1080), ui);
+    };
+    const DisplayList first = lay_grid();
+    const float high = grid.height();
+    const auto seen = [&] {
+      int out = 0;
+      for (const char* id : {"a", "g4", "g9", "g14", "g19"}) {  // one in each line
+        out += grid.row_box(id).has_value() ? 1 : 0;
+      }
+      return out;
+    };
+    CHECK(seen() >= 2);
+    if (ui <= 1.25f) {  // as the menu is at its default, and smaller: all of them whole, but for the name in its own cell
+      CHECK(cut(first) <= 1);
+    }
+    press(grid, Key::next);
+    lay_grid();
+    CHECK(grid.height() == high);  // the goods stay where they are from one to the next
+  }
+}
+
 TEST_CASE("a tab the player turned to starts at its top, by the keys and by the mouse, wherever the focus was") {
   const auto tabbed = [](const char* tab, const char* rows) {
     return body(std::string(R"({"title": "Many", "tabs": [{"id": "a", "label": "A"}, {"id": "b", "label": "B"}], "tab": ")") +

@@ -1128,6 +1128,7 @@ static GraceUiStatus mock_set_panel_list(GraceUiConsumer consumer, uint64_t pane
   if (status == GRACEUI_OK) {
     MockPanel* panel = panel_of(consumer, panel_id);
     if (panel == NULL || panel->window || mod->abi_minor < 27 ||
+        (json != NULL && panel->hook.callback != NULL) || /* one of the two draws a panel */
         (json == NULL ? length != 0
                       : length < 2 || length > GRACEUI_LIST_BYTES_MAX || json[0] != '{' || json[length - 1] != '}')) {
       status = GRACEUI_REFUSED;
@@ -1189,6 +1190,9 @@ static GraceUiStatus mock_tap_list(GraceUiConsumer consumer, const GraceUiListTa
   if (status == GRACEUI_OK) {
     answer->answer = tap_refusal(mod);
     answer->ticket = 0;
+    if (answer->answer == GRACEUI_TAP_TAKEN && g.held_back != 0 && g.held_back != consumer) {
+      answer->answer = GRACEUI_TAP_UNDER_WAY; /* that mod is looking at the line it will choose */
+    }
     if (answer->answer == GRACEUI_TAP_TAKEN && tap->action == GRACEUI_TAP_CHOOSE && !tap_covered(consumer)) {
       answer->answer = GRACEUI_TAP_NOT_HELD_BACK;
     }
@@ -1219,7 +1223,8 @@ static GraceUiStatus mock_hold_back_player(GraceUiConsumer consumer, GraceUiTapA
   if (status == GRACEUI_OK) {
     answer->answer = tap_refusal(mod);
     answer->ticket = 0;
-    if (answer->answer == GRACEUI_TAP_TAKEN && g.held_back != 0 && g.held_back != consumer) {
+    if (answer->answer == GRACEUI_TAP_TAKEN && ((g.held_back != 0 && g.held_back != consumer) ||
+                                                (g.tap_ticket != 0 && g.tap_owner != consumer))) {
       answer->answer = GRACEUI_TAP_UNDER_WAY;
     }
     if (answer->answer == GRACEUI_TAP_TAKEN) {
@@ -1557,7 +1562,8 @@ static GraceUiStatus mock_set_on_present(GraceUiConsumer consumer, uint64_t pane
   GraceUiStatus status = gate(GRACEUI_MOCK_SET_ON_PRESENT, consumer, &mod, 0);
   if (status == GRACEUI_OK) {
     MockPanel* panel = panel_of(consumer, panel_id);
-    if (panel == NULL || hook == NULL || !fits(hook->size, sizeof(GraceUiPresentHook))) {
+    if (panel == NULL || hook == NULL || !fits(hook->size, sizeof(GraceUiPresentHook)) ||
+        (hook->callback != NULL && panel->list != NULL)) {
       status = GRACEUI_REFUSED;
     } else if (hook->callback != NULL &&
                (hook->vertex_capacity == 0 ||

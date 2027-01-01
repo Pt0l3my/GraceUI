@@ -160,12 +160,13 @@ std::uint32_t PresentHooks::count() const noexcept {
   return all;
 }
 
+bool PresentHooks::has(std::uint32_t index, std::uint64_t panel) const noexcept {
+  return index < kMaxPanels && slots_[index].load(std::memory_order_acquire) != nullptr &&
+         slot_panel_[index].load(std::memory_order_relaxed) == panel;
+}
+
 bool PresentHooks::wants_frame(std::uint32_t index, std::uint64_t panel) const noexcept {
-  if (index >= kMaxPanels || slots_[index].load(std::memory_order_acquire) == nullptr) {
-    return false;
-  }
-  return slot_panel_[index].load(std::memory_order_relaxed) == panel &&
-         !suspended(slot_mod_[index].load(std::memory_order_relaxed));
+  return has(index, panel) && !suspended(slot_mod_[index].load(std::memory_order_relaxed));
 }
 
 bool PresentHooks::suspended(std::uint32_t mod) const noexcept {

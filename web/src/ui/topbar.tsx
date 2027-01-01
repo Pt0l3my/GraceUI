@@ -44,11 +44,13 @@ function useFinds(open: boolean): ReadonlyMap<string, TopicData | undefined> {
   return new Map([...watched].map(([space, data]) => [space, data.value]));
 }
 
+const resultKey = (r: SearchResult) => `${r.space}/${r.kind}/${r.key ?? r.thing ?? r.page}`;
+
 function Search() {
   const session = useSession();
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(false);
-  const [active, setActive] = useState(0);
+  const [lit, setLit] = useState<string | null>(null);
   const finds = useFinds(open);
   const spaces: SearchSpace[] = session.spaces.value.flatMap((view) => {
     const pages = view.pages.value;
@@ -62,6 +64,8 @@ function Search() {
   const hint = spaces.find((s) => s.id === here)?.pages.finds?.hint ??
     spaces.find((s) => s.pages.finds !== undefined)?.pages.finds?.hint ?? "Search pages and settings";
   const results = search(spaces, query);
+  // The one lit is known by what it is: another that comes before it while the search is open changes nothing (D535).
+  const active = Math.max(results.findIndex((r) => resultKey(r) === lit), 0);
   const showing = open && query.trim().length > 0;
   const badged = spaces.length > 1;
   const go = (result: SearchResult | undefined) => {
@@ -95,7 +99,7 @@ function Search() {
              aria-activedescendant={showing && results[active] ? `search-result-${active}` : undefined}
              onInput={(e) => {
                setQuery((e.currentTarget as HTMLInputElement).value);
-               setActive(0);
+               setLit(null);
                setOpen(true);
              }}
              onFocus={() => setOpen(true)}
@@ -105,7 +109,8 @@ function Search() {
                  e.preventDefault();
                  setOpen(true);
                  const n = Math.max(results.length, 1);
-                 setActive((active + (e.key === "ArrowDown" ? 1 : n - 1)) % n);
+                 const next = results[(active + (e.key === "ArrowDown" ? 1 : n - 1)) % n];
+                 setLit(next === undefined ? null : resultKey(next));
                } else if (e.key === "Enter") {
                  e.preventDefault();
                  go(results[active]);
@@ -133,7 +138,7 @@ function Search() {
       {showing && results.length > 0 && (
         <ul id="search-results" class="search__results" role="listbox" aria-label="Search results">
           {results.map((result, i) => (
-            <li id={`search-result-${i}`} key={`${result.space}/${result.kind}/${result.key ?? result.thing ?? result.page}`}
+            <li id={`search-result-${i}`} key={resultKey(result)}
                 role="option" aria-selected={i === active} class={i === active ? "result is-active" : "result"}
                 data-result={result.key ?? result.thing ?? result.page}
                 onMouseDown={(e) => e.preventDefault()}

@@ -16,9 +16,6 @@ namespace {
 using protocol::Json;
 namespace size = tokens::size;
 
-constexpr std::size_t kLabelLines = 3;
-constexpr std::size_t kNoteLines = 3;
-
 std::size_t characters(std::string_view text) noexcept {
   return static_cast<std::size_t>(std::count_if(text.begin(), text.end(), [](char c) {
     return (static_cast<unsigned char>(c) & 0xC0u) != 0x80u;
@@ -351,13 +348,40 @@ void ListView::show_focus() {
     return;
   }
   const Placed& p = placed_[focus_];
+  if (p.h > area_.h + 0.5f && !body_.grid) {
+    scroll_ = std::clamp(scroll_, p.y, p.y + p.h - area_.h);  // higher than the window: from the end it was come to
+    keep_scroll();
+    return;
+  }
   scroll_ = std::min(scroll_, focus_ == 0 ? 0.0f : p.y);  // the first row brings the words over it along
   scroll_ = std::max(scroll_, p.y + p.h - area_.h);
   keep_scroll();
 }
 
+// Up or Down where the row in focus, or the question over the first one, goes on past the window: that is read first, and
+// the focus stays (D536). False where there is nothing more of it that way.
+bool ListView::read_on(int by) {
+  if (body_.grid || focus_ >= placed_.size()) {
+    return false;
+  }
+  const Placed& p = placed_[focus_];
+  const float top = focus_ == 0 ? 0.0f : p.y;  // the question is the first row's
+  const float end = p.y + p.h;
+  const float step = std::max(1.0f, std::round(area_.h * 0.6f));
+  if (by < 0 && scroll_ > top + 0.5f && end > scroll_) {
+    scroll_ = std::max(top, scroll_ - step);
+  } else if (by > 0 && end > scroll_ + area_.h + 0.5f && top < scroll_ + area_.h) {
+    scroll_ = std::min(end - area_.h, scroll_ + step);
+  } else {
+    return false;
+  }
+  follow_ = false;
+  keep_scroll();
+  return true;
+}
+
 void ListView::move(int by) {
-  if (body_.rows.empty()) {
+  if (body_.rows.empty() || read_on(by)) {
     return;
   }
   const auto last = static_cast<std::ptrdiff_t>(body_.rows.size()) - 1;
@@ -438,9 +462,15 @@ ListAnswer ListView::input(const Input& in) {
       }
       break;
     case Key::activate:
-      if (!in.repeat) {
-        out = press(focus_);
+      if (in.repeat) {
+        break;
       }
+      if (!body_.grid && focus_ < placed_.size() &&
+          (placed_[focus_].y + placed_[focus_].h <= scroll_ || placed_[focus_].y >= scroll_ + area_.h)) {
+        show_focus();  // out of sight, by the wheel or for the question's beginning: seen first, then chosen (D536)
+        break;
+      }
+      out = press(focus_);
       break;
     case Key::back:
       if (!in.repeat && body_.back) {
@@ -672,8 +702,8 @@ void ListView::layout(float width, float most, float scale, const Fonts& fonts, 
                (none.at.empty() ? 0.0f : static_cast<float>(none.at.size()) * line + 2 * px(7));
     for (const ListRow& r : body_.rows) {
       Drawn d;
-      d.label = wrapped(c, r.label, TypeRole::ui, words_w, kLabelLines);
-      d.note = wrapped(c, r.off && !r.why.empty() ? r.why : r.note, TypeRole::ui_sm, words_w, kNoteLines);
+      d.label = wrapped(c, r.label, TypeRole::ui, words_w, std::string::npos);  // whole, as everything in it (D536)
+      d.note = wrapped(c, r.off && !r.why.empty() ? r.why : r.note, TypeRole::ui_sm, words_w, std::string::npos);
       const float left = static_cast<float>(d.label.at.size()) * line + static_cast<float>(d.note.at.size()) * small;
       const float right = (r.value.empty() ? 0.0f : line) + (r.value_note.empty() ? 0.0f : small);
       const float h = std::max(px(size::row_compact), std::max(left, right) + 2 * px(7));

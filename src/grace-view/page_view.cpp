@@ -2047,6 +2047,10 @@ void PageView::master_changed() {
     }
     settle_expected();  // a save's choice, once the list has its row (D218)
     follow_master();
+    if (confirming_row_ && *confirming_row_ != chosen()) {
+      confirming_.clear();  // what was asked was about a row that is not chosen any more: never on to the next (D535)
+      confirming_row_.reset();
+    }
   }
 }
 
@@ -2298,7 +2302,9 @@ std::vector<PageView::Pick> PageView::all_choices(bool& published) const {
   }
   for (const Json& choice : found->second["choices"]) {
     Pick pick;
-    pick.value = choice.is_object() ? cell_words(choice, "value") : std::string();
+    // Words alone, as the browser has it: a number here would be sent as words the space never gave.
+    pick.value = choice.is_object() && choice.contains("value") && choice["value"].is_string() ? cell_words(choice, "value")
+                                                                                              : std::string();
     if (pick.value.empty() || pick.value.size() > 200) {
       continue;  // as a picker's (D193)
     }
@@ -2343,7 +2349,8 @@ void PageView::open_choice(const std::string& command, const std::string& topic,
   capture_.title = std::move(title);
   capture_.key_field = std::move(key_field);
   capture_.key_value = std::move(key_value);
-  capture_.sender = sender_name(focused());
+  capture_.opener = focused();
+  capture_.sender = sender_name(capture_.opener);
   opened("capture");
   // The one in use is chosen already; nothing is where it is none of them, and OK waits.
   bool published = false;
@@ -2380,7 +2387,8 @@ void PageView::open_words(const protocol::RowAction& a, const Json& row, std::st
   capture_.title = std::move(title);
   capture_.key_field = a.key;
   capture_.key_value = std::move(key_value);
-  capture_.sender = sender_name(focused());
+  capture_.opener = focused();
+  capture_.sender = sender_name(capture_.opener);
   capture_.in_use = one_paragraph(cell_words(row, a.words->member));
   capture_.query = capture_.in_use;
   capture_.label = a.words->label;
@@ -2393,6 +2401,7 @@ void PageView::open_words(const protocol::RowAction& a, const Json& row, std::st
 
 void PageView::type_words() {
   start_edit(EditKind::words, "words-field", capture_.query, capture_.max, false);
+  prose_first_ = 0;
   edit_.prose = capture_.prose;
 }
 
@@ -2455,6 +2464,10 @@ void PageView::move_pick(int by) {
 }
 
 void PageView::choices_searched() {
+  if (capture_.stage == CaptureStage::asking) {
+    capture_.stage = CaptureStage::waiting;  // another is looked for: what was asked was about the one before (D535)
+    capture_.words.clear();
+  }
   bool published = false;
   const std::vector<Pick> shown = found_choices(all_choices(published));
   capture_.scroll = 0;
@@ -2680,6 +2693,7 @@ bool PageView::opens_choice(const protocol::PageAction& a, const std::string& re
     }
   }
   refusals_.erase(refusal);
+  acted_on(refusal, a);
   open_choice(a.command, *a.choices_from, std::move(in_use), a.label, a.key.value_or(std::string()), Json(chosen()));
   return true;
 }
@@ -2903,6 +2917,24 @@ bool PageView::take_place(protocol::Cmd& out) {
   return false;
 }
 
+// An action about the chosen row, pressed: what is said if it is refused is about that row, and stands with it alone.
+void PageView::acted_on(const std::string& id, const protocol::PageAction& a) {
+  if (a.key) {
+    acted_row_[id] = chosen();
+  } else {
+    acted_row_.erase(id);
+  }
+}
+
+const std::string* PageView::refusal_of(const std::string& id) const {
+  const auto said = refusals_.find(id);
+  if (said == refusals_.end()) {
+    return nullptr;
+  }
+  const auto row = acted_row_.find(id);
+  return row == acted_row_.end() || row->second == chosen() ? &said->second : nullptr;
+}
+
 Json PageView::action_args(const protocol::PageAction& a) const {
   Json args = a.tone == protocol::ActionTone::destructive ? Json::object({{"confirm", true}}) : Json::object();
   if (a.key) {
@@ -2923,7 +2955,7 @@ Action PageView::section_action(const Focus& f) {
   }
   const std::string asking = "section:" + f.id;
   if ((a.confirm || a.tone == protocol::ActionTone::destructive) && confirming_ != asking) {
-    ask(asking, a.confirm_after_ms);  // its second press, as a header action's (§7.3, D173, D202)
+    ask(asking, a.confirm_after_ms, a.key.has_value());  // its second press, as a header action's (§7.3, D173, D202)
     return {};
   }
   if (confirming_ == asking && !armed()) {
@@ -2931,6 +2963,7 @@ Action PageView::section_action(const Focus& f) {
   }
   confirming_.clear();
   refusals_.erase(f.id);
+  acted_on(f.id, a);
   if (a.opens) {
     opens_[of_page(f.id, current().id)] = Opening{current().id, *a.opens};  // opened once answered ok (D278)
   }
@@ -3000,6 +3033,10 @@ std::pair<std::string_view, std::string_view> PageView::page_of(std::string_view
 
 // An element as a slow command's sender is kept: a header's, a section's and a form's button with its page, whose names
 // another page may use too (D438); a table's row or an editor's as it is, which its topic names wherever it is drawn.
+std::string PageView::acting() const {
+  return capture_open() && !capture_.opener.empty() ? capture_.opener : focused();
+}
+
 std::string PageView::sender_name(std::string_view element) const {
   for (const char* prefix : {"action:", "section-action:", "submit:"}) {
     if (element.rfind(prefix, 0) == 0) {
@@ -4661,7 +4698,7 @@ bool PageView::take_bar(const Pointer& in) {
   if (in.button != 0) {
     return false;
   }
-  const bool choosing = capture_.kind == CaptureKind::choice;
+  const bool choosing = capture_open();  // a words window's bar has no height: nothing behind it is taken either
   for (const Held which : {Held::choice, Held::master, Held::page}) {
     if ((which == Held::choice) != choosing) {
       continue;  // over a page's bars, its own alone
@@ -5388,6 +5425,9 @@ std::vector<SearchHit> PageView::search(std::string_view query) const {
     return hits;
   }
   const std::string q = fold(query.substr(first, query.find_last_not_of(" \t\n") - first + 1));
+  if (q.empty()) {
+    return hits;  // an accent alone, as in the browser
+  }
   const auto has = [&](const std::string& text) { return fold(text).find(q) != std::string::npos; };
   for (const protocol::Page& p : pages_->pages) {
     const int rank = has(p.name) ? 0 : has(p.description) ? 5 : -1;
@@ -5856,7 +5896,7 @@ Action PageView::input(const Input& in) {
       (running(focused()) || at_work(focused()))) {
     return {};  // a control waiting for its command's answer takes no press (D216, D501)
   }
-  const std::string sender = focused();
+  const std::string sender = acting();
   if (answers_ && in.key == Key::activate && !in.repeat && !editing() && !capture_open() &&
       !(press_.down && press_.name == sender)) {  // not the mouse's own press, seen as long as it is held
     pressed(sender, false);  // seen, for a moment: the host's clock ends it (D501)
@@ -5943,10 +5983,12 @@ Action PageView::pointer(const Pointer& in) {
       pressed(name, true, hit->index);  // seen at once, whatever the press does (D501)
     }
   }
+  const std::string window = capture_open() ? acting() : std::string();
   Action action = pointer_body(in);
   if (action.kind == Action::Kind::command) {
-    note_running(action, focused());  // a click focuses what it acts on
-    note_asked(action, focused());
+    const std::string sender = window.empty() ? focused() : window;  // a click focuses what it acts on, but for a window's
+    note_running(action, sender);
+    note_asked(action, sender);
   }
   note_sent(action);  // a command the mouse sent: its answer is never held (D252)
   if (in.kind == Pointer::Kind::press) {
@@ -7033,7 +7075,7 @@ Action PageView::edit(const EditInput& in) {
       return {};
     case EditKey::enter:
       if (edit_.kind == EditKind::choice || edit_.kind == EditKind::words) {
-        const std::string sender = focused();
+        const std::string sender = acting();  // the focus may be on another row by now (D535)
         Action taken = edit_.kind == EditKind::choice ? take_pick() : take_words();
         note_running(taken, sender);
         note_asked(taken, sender);
@@ -7303,8 +7345,9 @@ void PageView::mark_reveal(DisplayList& out, std::string_view what, std::size_t 
   out.reveal_end = static_cast<std::uint32_t>(out.items.size());
 }
 
-void PageView::ask(std::string name, std::optional<std::uint32_t> after_ms) {
+void PageView::ask(std::string name, std::optional<std::uint32_t> after_ms, bool of_row) {
   confirming_ = std::move(name);
+  confirming_row_ = of_row ? std::optional<std::string>(chosen()) : std::nullopt;
   confirm_gone_ = false;
   const std::int64_t wait =
       after_ms ? std::min<std::int64_t>(*after_ms, static_cast<std::int64_t>(protocol::kConfirmAfterMaxMs)) : 0;
@@ -8451,7 +8494,8 @@ Action PageView::input_body(const Input& in) {
             return {};
           }
           if ((a.confirm || a.tone == protocol::ActionTone::destructive) && confirming_ != a.id) {
-            ask(a.id, a.confirm_after_ms);  // the button asks for its second press; a destructive one always (§7.3)
+            ask(a.id, a.confirm_after_ms, a.key.has_value());  // the button asks for its second press; a destructive
+                                                               // one always (§7.3)
             return {};
           }
           if (confirming_ == a.id && !armed()) {
@@ -8459,6 +8503,7 @@ Action PageView::input_body(const Input& in) {
           }
           confirming_.clear();
           refusals_.erase("action:" + a.id);
+          acted_on("action:" + a.id, a);
           if (a.opens) {
             opens_[of_page("action:" + a.id, current().id)] = Opening{current().id, *a.opens};  // once answered ok
           }
@@ -9072,7 +9117,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
         c.text(number, TypeRole::display_md, std::round(cx + middle / 2 - 10 * s - number_w), ty, middle, Colour::ink_hi);
       }
       y += 3 * key + 2 * gap + std::round(14 * s);
-      y += draw_wrapped(said, TypeRole::ui_sm, x, y, inner, refused_it ? Colour::ink_hi : Colour::ink_mute) +
+      y += draw_wrapped(said, TypeRole::ui_sm, x, y, inner, refused_it ? Colour::rot : Colour::ink_mute) +
            std::round(18 * s);
       const auto button = [&](const char* name, Tone tone, std::string_view words, float right) {
         const float w = std::max(std::round(88 * s), c.width(words, TypeRole::ui) + std::round(28 * s));
@@ -9463,7 +9508,8 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
              2 * std::round(10 * s);
     };
     const auto prose_well = [&](float bx, float by, float bw, const std::string& text, bool editing_it,
-                                const std::string& placeholder, std::uint8_t a, FocusKind kind, const std::string& id) {
+                                const std::string& placeholder, std::uint8_t a, FocusKind kind, const std::string& id,
+                                float most = 0) {
       const float rr = std::round(tokens::radius::control * s);
       const float edge_w = std::round(tokens::kGrace.size.edge_width * s);
       const float body_lh = line_height(TypeRole::ui, s);
@@ -9472,7 +9518,18 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
       const float inner = bw - 2 * pad;
       const TextField shown_text = editing_it ? edit_.field : TextField(text, text.size() + 4);
       const std::vector<TextField::Line> lines = shown_text.wrap(inner, measure_in(TypeRole::ui));
-      const float h = body_lh * static_cast<float>(std::max<std::size_t>(lines.size(), 2)) + 2 * pad;
+      // `most`: no higher than this, where a window has to hold it (D536): then the lines about the caret, which the arrow
+      // keys, Home and End move through the rest.
+      std::size_t first = 0;
+      std::size_t last = lines.size();
+      if (const auto fits = static_cast<std::size_t>(std::max(2.0f, std::floor((most - 2 * pad) / body_lh)));
+          most > 0 && lines.size() > fits) {
+        const std::size_t at = TextField::line_of(lines, shown_text.caret());
+        prose_first_ = editing_it ? std::clamp(prose_first_, at >= fits ? at - fits + 1 : 0, at) : prose_first_;
+        prose_first_ = first = std::min(prose_first_, lines.size() - fits);
+        last = first + fits;
+      }
+      const float h = body_lh * static_cast<float>(std::max<std::size_t>(last - first, 2)) + 2 * pad;
       const Rect box{bx, by, bw, h};
       c.fill(box, Colour::ground_well, rr, a);
       c.stroke(box, editing_it ? Colour::gold : Colour::edge, edge_w, rr, a);
@@ -9483,9 +9540,9 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
       if (t.empty() && !editing_it) {
         c.text(placeholder, TypeRole::ui, bx + pad, by + pad, inner, Colour::ink_faint, a);
       }
-      for (std::size_t i = 0; i < lines.size(); ++i) {
+      for (std::size_t i = first; i < last; ++i) {
         const TextField::Line& line = lines[i];
-        const float ly = by + pad + body_lh * static_cast<float>(i);
+        const float ly = by + pad + body_lh * static_cast<float>(i - first);
         if (editing_it) {
           const std::size_t sa = std::clamp(shown_text.selection_begin(), line.begin, line.end);
           const std::size_t sb = std::clamp(shown_text.selection_end(), line.begin, line.end);
@@ -9509,7 +9566,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
       if (editing_it) {
         const std::size_t li = TextField::line_of(lines, shown_text.caret());
         caret_rect_ = Rect{bx + pad + run_w(lines[li].begin, shown_text.caret()),
-                           by + pad + body_lh * static_cast<float>(li), std::max(1.0f, std::round(2 * s)), body_lh};
+                           by + pad + body_lh * static_cast<float>(li - first), std::max(1.0f, std::round(2 * s)), body_lh};
         c.fill(caret_rect_, Colour::gold_hi);
         edit_box_ = box;
         prose_line_ = body_lh;
@@ -9783,7 +9840,9 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
     // pressed once asks, in the same place (D410).
     std::string action_said;
     for (auto at = refusals_.lower_bound("action:"); at != refusals_.end() && at->first.rfind("action:", 0) == 0; ++at) {
-      action_said = at->second;
+      if (const std::string* refusal = refusal_of(at->first); refusal != nullptr) {
+        action_said = *refusal;
+      }
     }
     if (const bool asks = !action_asks.empty(); asks && y - described <= std::round(line_height(TypeRole::ui_sm, s)) &&
                                                 c.width(page.description, TypeRole::ui_sm) + std::round(32 * s) +
@@ -11282,8 +11341,8 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
           if (page_focus(FocusKind::section_action, id)) {
             c.focused(button);
           }
-          if (const auto refusal = refusals_.find(id); refusal != refusals_.end()) {
-            said = refusal->second;
+          if (const std::string* refusal = refusal_of(id); refusal != nullptr) {
+            said = *refusal;
           }
           if (asking) {
             asks = act.confirm.value_or(std::string());
@@ -14273,7 +14332,6 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
                             static_cast<float>(wrapped_lines(capture_.title, TypeRole::display_md, inner));
       const float label_h = std::round(line_height(TypeRole::ui, s)) + std::round(6 * s);
       const bool typing = edit_.kind == EditKind::words;
-      const float field_h = capture_.prose ? prose_height(inner, capture_.query, typing) : std::round(32 * s);
       const std::string said = capture_.words;
       const float said_h = said.empty() ? 0.0f
                                         : std::round(line_height(TypeRole::ui, s)) *
@@ -14281,8 +14339,18 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
                                               std::round(12 * s);
       const float button_h = std::round((pad_mode_ ? size::row : 36) * s);
       const float hints_h = std::round(24 * s);
-      const float card_h = 2 * pad + title_h + std::round(16 * s) + label_h + field_h + said_h + std::round(20 * s) +
-                           button_h + std::round(16 * s) + hints_h;
+      const float beside_h = 2 * pad + title_h + std::round(16 * s) + label_h + said_h + std::round(20 * s) + button_h +
+                             std::round(16 * s) + hints_h;
+      // As tall as what is typed, as far as the display goes: OK and Cancel are always in sight (D536).
+      const float field_most = std::max(1.0f, H - beside_h - 2 * std::round(8 * s));
+      const float well_h = prose_height(inner, capture_.query, typing);
+      const float field_lh = line_height(TypeRole::ui, s);
+      const float well_pad = 2 * std::round(10 * s);
+      const float field_h = !capture_.prose ? std::round(32 * s)
+                            : well_h <= field_most ? well_h
+                                                   : field_lh * std::max(2.0f, std::floor((field_most - well_pad) / field_lh)) +
+                                                         well_pad;
+      const float card_h = beside_h + field_h;
       const Rect card{std::round(page_x + (page_w - card_w) / 2), std::max(0.0f, std::round((H - card_h) / 2)), card_w,
                       card_h};
       const float rr = std::round(tokens::radius::control * 2 * s);
@@ -14296,7 +14364,8 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
       const Rect box{x, cy, inner, field_h};
       const std::uint8_t alpha = capture_.stage == CaptureStage::waiting ? 255 : 128;
       if (capture_.prose) {
-        prose_well(x, cy, inner, capture_.query, typing, std::string(), alpha, FocusKind::form_field, "words-field");
+        prose_well(x, cy, inner, capture_.query, typing, std::string(), alpha, FocusKind::form_field, "words-field",
+                   field_most);
       } else {
         draw_field(box, typing ? edit_.field.text() : capture_.query, Colour::ink_body, typing, alpha, TypeRole::ui);
       }

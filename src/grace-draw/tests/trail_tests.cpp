@@ -142,7 +142,82 @@ Steps read_apart(double read_us, double read_off, double shown_us, bool watched)
   return steps;
 }
 
+// The same watching mod, which says the place again every `again_ms` while nothing moves (docs/modders/world.md): a second
+// of turning, `stood_ms` of standing still, then turning again. From there on: how far behind the camera the panel is at
+// the most once it has set off, and its longest step, in steps of an even way.
+Steps set_off(double again_ms, double again_off, double stood_ms, double first_ms) {
+  constexpr double kGameUs = 16667;
+  constexpr double kShownUs = 8333;
+  std::uint32_t seed = 7;
+  const auto off = [&](double most) {
+    seed = seed * 1664525u + 1013904223u;
+    return (static_cast<double>(seed >> 8) / 16777215.0 * 2 - 1) * most;
+  };
+  const double from = first_ms * 1000;
+  const double until = from + 60 * kGameUs;
+  const double again = until + stood_ms * 1000;
+  const auto degrees_at = [&](double us) {
+    const double frame = std::floor(us / kGameUs) * kGameUs;
+    return -60 + 40e-6 * (std::max(0.0, std::min(frame, until) - from) + std::max(0.0, frame - again));
+  };
+  Trail trail;
+  PlacedPanel newest;
+  Steps steps;
+  double read_at = 0, told = -1000, said_at = 0, due = 0, before = 0;
+  std::uint64_t readings = 0;
+  for (double now = 3000; now < again + 2'000'000; now += kShownUs) {
+    while (read_at <= now) {
+      const double degrees = degrees_at(read_at);
+      if (degrees != told || read_at - said_at >= due) {
+        newest = PlacedPanel{9, static_cast<std::int64_t>(read_at), ++readings, turned(degrees)};
+        told = degrees;
+        said_at = read_at;
+        due = again_ms * 1000 + off(again_off * 1000);
+      }
+      read_at += 2000 + off(200);
+    }
+    trail.take(newest);
+    WorldPlace seen;
+    REQUIRE(trail.at(static_cast<std::int64_t>(now), seen));
+    const double degrees = static_cast<double>(std::atan2(seen.forward.x, seen.forward.z) / kRad);
+    if (now > again) {
+      steps.longest = std::max(steps.longest, static_cast<float>((degrees - before) / (kShownUs * 40e-6)));
+      steps.shortest = std::min(steps.shortest, static_cast<float>((degrees - before) / (kShownUs * 40e-6)));
+      steps.behind_ms = std::max(steps.behind_ms, trail.delay_us() / 1000);
+    }
+    before = degrees;
+  }
+  return steps;
+}
+
 }  // namespace
+
+TEST_CASE("after the player stood still the panel is no further behind than before, and sets off as evenly (D532)") {
+  for (const double stood : {400.0, 3000.0}) {
+    for (const double again : {33.0, 50.0, 90.0, 98.0, 110.0, 1e9}) {
+      CAPTURE(stood);
+      CAPTURE(again);
+      const Steps s = set_off(again, again < 1e6 ? 4 : 0, stood, 200);
+      CHECK(s.behind_ms < 22);
+      CHECK(s.longest < 1.35f);
+      CHECK(s.shortest >= -0.001f);  // never back
+    }
+  }
+  // The first thing a panel hears is a place a while before the camera moves: that wait is no measure either.
+  for (const double first : {20.0, 70.0, 95.0}) {
+    CAPTURE(first);
+    Trail trail;
+    WorldPlace out;
+    trail.take(PlacedPanel{9, 1000, 1, turned(0)});
+    REQUIRE(trail.at(2000, out));
+    std::int64_t now = 1000 + static_cast<std::int64_t>(first * 1000);
+    for (std::uint64_t i = 2; i < 32; ++i, now += 16'667) {
+      trail.take(PlacedPanel{9, now, i, turned(static_cast<double>(i))});
+      REQUIRE(trail.at(now + 3000, out));
+    }
+    CHECK(trail.delay_us() < 25'000);
+  }
+}
 
 TEST_CASE("a mod that reads the game on a beat of its own: the more often it looks, the evener its panel's turn (D526)") {
   for (const double shown : {16667.0, 8333.0}) {

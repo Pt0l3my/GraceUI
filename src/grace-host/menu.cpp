@@ -970,9 +970,13 @@ void run_command(State& m, const grace::protocol::Cmd& command, const std::strin
     sent.id = m.next_command++;
     // Where its answer's words go: the row of a table's switch or row action that sent it (D181, D192), else the
     // setting it names. A form's, a section's and the header's go with their page: another may use their names (D438).
-    const std::string focused = space.view.focused();
+    const std::string focused = space.view.acting();  // a window's command is its opener's, wherever the focus is by now
     const auto here = [&](std::string_view id) { return grace::view::PageView::of_page(id, space.view.page()); };
-    const std::string where = focused.rfind("cell:", 0) == 0             ? focused.substr(5)
+    // A setting's change goes by the setting whatever has the focus: two are moved on the screen from one action (D506),
+    // and their last values go out once the focus is back on the page (D535).
+    const bool setting = sent.name == "settings.set" || sent.name == "settings.reset";
+    const std::string where = setting                                    ? key_of(command)
+                              : focused.rfind("cell:", 0) == 0           ? focused.substr(5)
                               : focused.rfind("row:", 0) == 0            ? focused.substr(4)
                               : focused.rfind("section-action:", 0) == 0 ? here(focused.substr(15))
                               : focused.rfind("submit:", 0) == 0         ? here(focused.substr(7))  // a form's (D195)
@@ -994,7 +998,7 @@ void run_command(State& m, const grace::protocol::Cmd& command, const std::strin
       if (capture) {
         m.captures.insert(ticket);
         m.window_ticket = ticket;
-      } else if (name == "settings.set" || name == "settings.reset") {
+      } else if (setting) {
         space.view.change_sent(where);  // its row shows the player's choice until the mod's answer (D440)
       }
     } else {

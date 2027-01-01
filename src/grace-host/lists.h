@@ -35,6 +35,12 @@ void granted(GraceUiConsumer consumer, std::uint32_t owner, std::uint32_t index,
 // Holder `generation` is on a panel with no list now (another of its mod's, or the list was taken away): its input is no
 // longer the lists'. Answers whether it was, and its mod asked for its events, which are to go to the mod again.
 bool let_go(std::uint32_t generation);
+// Holder `generation` was just granted, and nothing of it has been told yet: a list's holder before it, which GraceUI's
+// thread may not have seen the end of, is told its end now, so that it comes before the new one's first events (D534).
+void superseded(std::uint32_t generation);
+// The holder whose events wait here next for the mod's poll, 0 for none: its other holders' events go before or after
+// them by their number.
+std::uint32_t waiting_of(GraceUiConsumer consumer, std::uint32_t owner) noexcept;
 // What waits for the mod's poll, written to `out`: GRACEUI_OK with an event, or GRACEUI_FULL with frame_length for a
 // buffer too small, and it waits on. False if nothing waits.
 bool take(GraceUiConsumer consumer, std::uint32_t owner, GraceUiEvent& out, GraceUiStatus& status) noexcept;

@@ -26,7 +26,9 @@ constexpr float kTabSide = 38.0f;
 constexpr float kTabLeast = 44.0f;     // the least width of a tab: narrower, and the strip shows some of them alone
 constexpr float kTabPitch = 70.0f;     // and then they are as far apart as in a shop's window
 constexpr float kFootPicture = 82.0f;
-constexpr std::size_t kNoteMost = 3;  // lines of the note at the foot
+constexpr std::size_t kNoteLeast = 3;  // lines of the note at the foot, whatever room there is
+constexpr std::size_t kNameMost = 6;   // ... and of a name over the goods
+constexpr std::size_t kGoodsLeast = 2;  // lines of goods in sight before a longer note takes more of the room
 constexpr float kMostHigh = 0.80f;    // of the display's height
 constexpr std::uint8_t kDim = 96;     // a picture of something that can't be had now
 
@@ -210,9 +212,19 @@ void ListView::layout_grid(Cursor& c, float most) {
     y += px(8);
   }
 
-  // The name of the one looked at, over the goods.
-  c.text(at != nullptr ? std::string_view(at->label) : std::string_view(), TypeRole::prose, pad, y, inner, Colour::ink_hi);
-  y += line + px(4);
+  // The name of the one looked at, over the goods: as many lines for each as the longest name needs, so that the goods
+  // stay where they are.
+  std::size_t name_lines = 1;
+  for (const ListRow& r : body_.rows) {
+    name_lines = std::max(name_lines, wrapped(c, r.label, TypeRole::prose, inner, kNameMost).at.size());
+  }
+  float name_y = y;
+  for (const std::string& run : at != nullptr ? wrapped(c, at->label, TypeRole::prose, inner, kNameMost).at
+                                              : std::vector<std::string>()) {
+    c.text(run, TypeRole::prose, pad, name_y, inner + 1, Colour::ink_hi);
+    name_y += line;
+  }
+  y += static_cast<float>(name_lines) * line + px(4);
 
   // The foot: what else there is to know of it. As high for each of them as for the one that needs the most, so that
   // the goods stay where they are while the player looks from one to the next.
@@ -221,19 +233,35 @@ void ListView::layout_grid(Cursor& c, float most) {
   const float side_w = pictured ? foot_picture + px(16) : 0.0f;
   const float words_w = std::max(1.0f, inner - side_w);
   const auto note_of = [](const ListRow& r) -> const std::string& { return r.off && !r.why.empty() ? r.why : r.note; };
-  float about = 0;
-  for (const ListRow& r : body_.rows) {
-    about = std::max(about, (r.kind.empty() ? 0.0f : line) + static_cast<float>(r.facts.size()) * line +
-                                static_cast<float>(wrapped(c, note_of(r), TypeRole::prose, words_w, kNoteMost).at.size()) * line);
-  }
-  about = about > 0 ? std::max(about, pictured ? foot_picture : 0.0f) + px(16) : 0.0f;
-
-  // The goods.
   const float pitch_x = std::floor(inner / static_cast<float>(body_.columns));
   const float cell = std::min(px(kPictureSide), pitch_x - px(6));
   const float pitch_y = cell + px(kPriceHigh);
   const float foot_h = foot_high(s, held_);
   const auto lines = static_cast<std::size_t>((body_.rows.size() + body_.columns - 1) / body_.columns);
+  std::vector<std::size_t> note_lines;  // each note's whole
+  std::size_t note_most = 0;
+  for (const ListRow& r : body_.rows) {
+    note_lines.push_back(wrapped(c, note_of(r), TypeRole::prose, words_w, std::string::npos).at.size());
+    note_most = std::max(note_most, note_lines.back());
+  }
+  // The notes whole, where that leaves two lines of goods in sight, or all there are; else as much of them as does, and
+  // three lines at the least (D536).
+  const auto about_for = [&](std::size_t most_lines) {
+    float high = 0;
+    for (std::size_t i = 0; i < body_.rows.size(); ++i) {
+      const ListRow& r = body_.rows[i];
+      high = std::max(high, static_cast<float>((r.kind.empty() ? 0 : 1) + r.facts.size() +
+                                               std::min(note_lines[i], most_lines)) * line);
+    }
+    return high > 0 ? std::max(high, pictured ? foot_picture : 0.0f) + px(16) : 0.0f;
+  };
+  const float goods_least = static_cast<float>(std::min(lines, kGoodsLeast)) * pitch_y;
+  while (note_most > kNoteLeast && most - y - about_for(note_most) - foot_h < goods_least) {
+    --note_most;
+  }
+  float about = about_for(note_most);
+
+  // The goods.
   const Lines none = body_.rows.empty() ? wrapped(c, body_.empty.empty() ? std::string_view("Nothing here.") : std::string_view(body_.empty),
                                                   TypeRole::prose, inner, std::string::npos)
                                         : Lines{};
@@ -387,7 +415,7 @@ void ListView::layout_grid(Cursor& c, float most) {
         c.text(fact.value, TypeRole::prose, pad + std::round(words_w * 0.58f), ay, words_w * 0.42f, Colour::ink_hi);
         ay += line;
       }
-      for (const std::string& run : wrapped(c, note_of(*at), TypeRole::prose, words_w, kNoteMost).at) {
+      for (const std::string& run : wrapped(c, note_of(*at), TypeRole::prose, words_w, note_most).at) {
         c.text(run, TypeRole::prose, pad, ay, words_w + 1, at->off ? Colour::ink_mute : Colour::ink_body);
         ay += line;
       }
