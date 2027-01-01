@@ -227,6 +227,7 @@ bool read_list(std::string_view json, ListBody& out, std::string& why) {
             !words(one, "value_note", 40, row.value_note, where, why) || !words(one, "why", 120, row.why, where, why) ||
             !yes(one, "off", row.off, where, why) || !yes(one, "marked", row.marked, where, why) ||
             !yes(one, "dear", row.dear, where, why) || !yes(one, "press", row.press, where, why) ||
+            !yes(one, "apart", row.apart, where, why) ||
             !words(one, "kind", 60, row.kind, where, why) ||
             !numbered(one, "picture", row.picture, where, why) || !facts_of(one, row.facts, where, why)) {
           return false;
@@ -271,6 +272,9 @@ void ListView::set(ListBody body) {
   const std::string pressed_tab = down_tab_ < body_.tabs.size() ? body_.tabs[down_tab_].id : std::string();
   const bool first = body_.rows.empty() || body_.tab != body.tab || turned_;
   const bool said_anew = body_.text != body.text;
+  const bool in_column = column_for_ == focus_;
+  const std::uint32_t was_on = focus_ < spots_.size() ? spots_[focus_].line : 0;
+  column_for_ = npos;
   const bool in_sight = focus_ < placed_.size() && placed_[focus_].y + 0.5f >= scroll_ &&
                         placed_[focus_].y + placed_[focus_].h <= scroll_ + area_.h + 0.5f;
   const auto same_ids = [](const auto& a, const auto& b) {
@@ -285,6 +289,7 @@ void ListView::set(ListBody body) {
   }
   turned_ = false;
   body_ = std::move(body);
+  find_spots();
   const auto at = [](const auto& all, const std::string& id) {
     const auto found = std::find_if(all.begin(), all.end(), [&](const auto& one) { return one.id == id; });
     return id.empty() || found == all.end() ? npos : static_cast<std::size_t>(found - all.begin());
@@ -316,8 +321,10 @@ void ListView::set(ListBody body) {
   if (const std::size_t same = at(body_.rows, kept); same != npos) {
     // Another tab has it elsewhere, or rows before it came or went: it stays in sight if it was, and a tab opens on it.
     scroll_ = first ? 0 : scroll_;
-    follow_ = follow_ || first || (same != focus_ && in_sight);
+    const bool moved = same != focus_ || (body_.grid && spots_[same].line != was_on);  // another sort before it, too
+    follow_ = follow_ || first || (moved && in_sight);
     focus_ = same;
+    column_for_ = in_column ? same : npos;
     return;
   }
   // The row in focus is gone: what was pressed for it is not for the one that comes in its place (D546).
@@ -402,14 +409,40 @@ void ListView::move(int by) {
   const auto last = static_cast<std::ptrdiff_t>(body_.rows.size()) - 1;
   std::ptrdiff_t to = static_cast<std::ptrdiff_t>(focus_) + by;
   if (const auto across = static_cast<std::ptrdiff_t>(body_.columns); body_.grid && by % across == 0) {
-    // Lines up or down: in its own column for as many as there are, and to the last of all where the last line is short.
-    const auto at = static_cast<std::ptrdiff_t>(focus_);
-    const std::ptrdiff_t line = std::clamp<std::ptrdiff_t>(at / across + by / across, 0, last / across);
-    to = line * across + at % across;
+    // Lines up or down: in its own column for as many as there are, and to the last of a line that is too short for it.
+    const Spot at = spots_[focus_];
+    column_ = column_for_ == focus_ ? column_ : at.column;
+    const auto line = static_cast<std::uint32_t>(
+        std::clamp<std::ptrdiff_t>(static_cast<std::ptrdiff_t>(at.line) + by / across, 0, static_cast<std::ptrdiff_t>(lines_) - 1));
+    const auto past = std::partition_point(spots_.begin(), spots_.end(), [&](const Spot& s) {
+      return s.line < line || (s.line == line && s.column <= column_);
+    });
+    to = past - spots_.begin() - 1;  // one at the least: every line has a first
+    column_for_ = static_cast<std::size_t>(to);
+  } else {
+    column_for_ = npos;
   }
   focus_ = static_cast<std::size_t>(std::clamp<std::ptrdiff_t>(to, 0, last));
   follow_ = true;
   show_focus();
+}
+
+// Where each picture of a grid stands: one after another across, and a sort's first on a line of its own.
+void ListView::find_spots() {
+  spots_.clear();
+  lines_ = 0;
+  if (!body_.grid) {
+    return;
+  }
+  spots_.reserve(body_.rows.size());
+  std::uint32_t column = body_.columns;
+  for (const ListRow& r : body_.rows) {
+    if (column >= body_.columns || r.apart) {
+      ++lines_;
+      column = 0;
+    }
+    spots_.push_back(Spot{lines_ - 1, column++});
+  }
 }
 
 void ListView::turn(int by, ListAnswer& out) {
@@ -465,7 +498,8 @@ ListAnswer ListView::input(const Input& in) {
     return p.y + 0.5f >= scroll_ && p.y + p.h <= scroll_ + area_.h + 0.5f;
   }));
   const int across = body_.grid ? static_cast<int>(body_.columns) : 1;
-  const int page = std::max(across, (seen / across - 1) * across);
+  const int lines_seen = !body_.grid ? seen : line_high_ > 0 ? static_cast<int>(area_.h / line_high_ + 0.5f) : 1;
+  const int page = std::max(1, lines_seen - 1) * across;
   looked_at_.clear();  // the keys have the focus now: the mouse begins anew with a look
   if (in.key != Key::activate) {
     settled_ = now_;  // the player has looked

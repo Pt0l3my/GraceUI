@@ -135,6 +135,13 @@ looked at, and Enter chooses the one looked at. A grid takes no `text`, and draw
 tabs: where they don't all fit, some are shown, and they move with the open one. A mod that names `list-pictures` with `world-panels` and `list-panels` in its `caps` has the grid's letters
 baked larger as well.
 
+### Goods in sorts
+
+`"apart": true` says that a sort begins with this row (ABI 1.31, cap `list-apart`, D547), as a player's own things stand
+in sorts within a tab: it starts a new line of pictures, with a thin line over it. The arrows go over the line in their
+own column: past a line too short for it they stand on its last, and come back into the column on the next that is long
+enough. The first row needs no mark. An older GraceUI passes it over, and the goods follow each other without a line.
+
 ### A button
 
 `press` names what pressing a row does, in up to 24 characters, on a button at the foot (ABI 1.30, cap `list-press`,

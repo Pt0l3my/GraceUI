@@ -233,7 +233,8 @@ static const struct {
     {GRACEUI_CAP_GLYPH_PAIRS, 26},    {GRACEUI_CAP_WORLD_PANELS, 27},     {GRACEUI_CAP_LIST_PANELS, 27},
     {GRACEUI_CAP_HOTKEY_RELEASE, 27}, {GRACEUI_CAP_LIST_PICTURES, 28},
     {GRACEUI_CAP_LIST_TAPS, 29},      {GRACEUI_CAP_WORLD_OBJECT, 30},   {GRACEUI_CAP_INPUT_LOOK, 30},
-    {GRACEUI_CAP_LIST_PRESS, 30},     {GRACEUI_CAP_TAP_TALK, 30},
+    {GRACEUI_CAP_LIST_PRESS, 30},     {GRACEUI_CAP_TAP_TALK, 30},       {GRACEUI_CAP_LIST_APART, 31},
+    {GRACEUI_CAP_FACE_SIZES, 31},
 };
 
 /* The GraceUI that brought each ABI minor, the version an older table answers (graceui.h's GRACEUI_ABI1_MINOR). */
@@ -248,7 +249,7 @@ static const uint32_t kVersionOfMinor[] = {
     GRACEUI_VERSION_PACK(0, 2, 147), GRACEUI_VERSION_PACK(0, 2, 152), GRACEUI_VERSION_PACK(0, 2, 161),
     GRACEUI_VERSION_PACK(0, 2, 171), GRACEUI_VERSION_PACK(0, 2, 181), GRACEUI_VERSION_PACK(0, 2, 182),
     GRACEUI_VERSION_PACK(0, 2, 194), GRACEUI_VERSION_PACK(0, 2, 195), GRACEUI_VERSION_PACK(0, 2, 198),
-    GRACEUI_VERSION_PACK(0, 2, 201),
+    GRACEUI_VERSION_PACK(0, 2, 201), GRACEUI_VERSION_PACK(0, 2, 203),
 };
 /* A minor added to graceui.h without its GraceUI here fails to compile. */
 typedef char mock_minor_table_is_whole[sizeof kVersionOfMinor / sizeof kVersionOfMinor[0] == GRACEUI_ABI1_MINOR + 1u
@@ -916,7 +917,8 @@ static GraceUiStatus mock_register_face(GraceUiConsumer consumer, const GraceUiF
   GraceUiStatus status = gate(GRACEUI_MOCK_REGISTER_FACE, consumer, &mod, 0);
   if (status == GRACEUI_OK) {
     const uint32_t most = strcmp(mod->id, "eldennet") == 0 ? GRACEUI_FACES_ELDENNET : GRACEUI_FACES_PER_MOD;
-    const uint32_t known = GRACEUI_FACE_SCALED | (g.minor >= 25 ? GRACEUI_FACE_EDGE : 0u);
+    const uint32_t known = GRACEUI_FACE_SCALED | (g.minor >= 25 ? GRACEUI_FACE_EDGE : 0u) |
+                           (g.minor >= 31 ? GRACEUI_FACE_SMALLER : 0u);
     const uint32_t flags = face != NULL && fits(face->size, sizeof(GraceUiFaceDesc)) ? face->flags : 0;
     if (face == NULL || face_id == NULL || !fits(face->size, offsetof(GraceUiFaceDesc, flags)) ||
         face->data == NULL || face->data_length == 0 || face->data_length > GRACEUI_FACE_BYTES_MAX ||
@@ -941,11 +943,14 @@ static GraceUiStatus mock_glyph_table(GraceUiConsumer consumer, uint32_t face_id
   MockMod* mod;
   GraceUiStatus status = gate(GRACEUI_MOCK_GLYPH_TABLE, consumer, &mod, 0);
   if (status == GRACEUI_OK) {
+    static const float smaller[3] = {0.71f, 0.5f, 0.35f};
     const int edges = face_id == GRACEUI_FACE_EDGES_OF(face_id); /* its soft edges' table (ABI 1.25, D491) */
-    const uint32_t of = edges ? face_id - GRACEUI_FACE_EDGES_OF(0u) : face_id;
+    const uint32_t step = edges ? 0 : face_id >> 28;              /* one of its smaller sizes' (ABI 1.31, D548) */
+    const uint32_t of = edges ? face_id - GRACEUI_FACE_EDGES_OF(0u) : face_id & 0x0FFFFFFFu;
     if (table == NULL || !fits(table->size, offsetof(GraceUiGlyphTable, pair_count)) || of < MOCK_FIRST_FACE ||
         of >= MOCK_FIRST_FACE + g.face_count ||
-        (edges && (g.face_flags[of - MOCK_FIRST_FACE] & GRACEUI_FACE_EDGE) == 0)) {
+        (edges && (g.face_flags[of - MOCK_FIRST_FACE] & GRACEUI_FACE_EDGE) == 0) || step > 3 ||
+        (step != 0 && (g.face_flags[of - MOCK_FIRST_FACE] & GRACEUI_FACE_SMALLER) == 0)) {
       status = GRACEUI_REFUSED;
     } else if (!g.warmed_up) {
       status = GRACEUI_NOT_READY;
@@ -953,6 +958,7 @@ static GraceUiStatus mock_glyph_table(GraceUiConsumer consumer, uint32_t face_id
       GraceUiGlyphTable out = g.glyphs;
       out.size = table->size;
       out.face_id = face_id;
+      out.pixel_height *= step != 0 ? smaller[step - 1] : 1.0f; /* its glyphs stay the test's own, for the whole size */
       if (g.minor < 26) {
         memcpy(table, &out, offsetof(GraceUiGlyphTable, pair_count)); /* it knows no pairs (ABI 1.26, D493) */
       } else {

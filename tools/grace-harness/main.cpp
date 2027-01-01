@@ -4529,7 +4529,7 @@ void run_atlas_order(const std::wstring& dll) {
   GraceUiGlyphTable edges{};
   edges.size = sizeof edges;
   const GraceUiStatus edged = table->glyph_table(mod.me, GRACEUI_FACE_EDGES_OF(face), &edges);
-  const bool small_out = grace.logged("the smaller letters for lists in the world were left out, to make room");
+  const bool small_out = grace.logged("the smaller letters, of lists in the world and of the mods' faces, were left out, to make room");
   const bool large_in = grace.logged("the letters of lists in the world were baked") &&
                         !grace.logged("the larger letters for lists in the world were left out");
   const bool all_in = !grace.logged("has no room for the soft edges of face") &&
@@ -4591,7 +4591,7 @@ void run_atlas_full(const std::wstring& dll) {
   const GraceUiStatus edge_glyphs = table->glyph_table(mod.me, GRACEUI_FACE_EDGES_OF(small_face), &edge_table);
   const bool edges_logged = grace.logged("has no room for the soft edges of face");
   // The larger letters of lists in the world go before any mod's face does (D523).
-  const bool letters_first = grace.logged("the smaller letters for lists in the world were left out") &&  // (D544)
+  const bool letters_first = grace.logged("the smaller letters, of lists in the world and of the mods' faces, were left out") &&  // (D544)
                              grace.logged("the larger letters for lists in the world were left out") &&
                              !grace.logged("the letters of lists in the world were baked");
   check(letters_first, "atlas fallback: a list's larger letters", "a mod uses lists in the world: their larger letters, and the smaller, %s",
@@ -20340,6 +20340,224 @@ struct AtlasText {
   }
 };
 
+// A face in smaller sizes too (ABI 1.31, D548): the sizes' tables beside the face's own, and small words that keep their
+// strokes drawn from the nearest of them, which they lose drawn from the face itself.
+void run_face_sizes(const std::wstring& dll) {
+  Game game(false, 1920, 1080);
+  cursor_into(game.window());
+  GraceUi grace;
+  if (!grace.load(dll)) {
+    fatal("graceui.dll did not load, or lacks the test exports");
+  }
+  const GraceUiApi1* table = grace.table();
+  if (table == nullptr) {
+    fatal("no table");
+  }
+  const Connected mod = connect(table, request_for("small-mod", GRACEUI_VERSION_PACK(0, 2, 203), "Small mod",
+                                                   "faces panels display"));
+  const GraceUiConsumer me = mod.answer.consumer;
+  const std::vector<unsigned char> noto = read_file(folder_of_this_program() + L"fonts\\NotoSans-Regular.ttf");
+  std::uint32_t sized_id = 0;
+  std::uint32_t plain_id = 0;
+  const GraceUiStatus sized =
+      noto.empty() ? GRACEUI_FAULT : face_of(table, me, noto, 18, GRACEUI_FACE_SCALED | GRACEUI_FACE_SMALLER, sized_id);
+  const GraceUiStatus plain = noto.empty() ? GRACEUI_FAULT : face_of(table, me, noto, 18, GRACEUI_FACE_SCALED, plain_id);
+  GraceUiPanelDesc desc{};
+  desc.size = sizeof desc;
+  desc.layer = GRACEUI_LAYER_HUD;
+  desc.anchor = GRACEUI_ANCHOR_TOP_LEFT;
+  desc.x = 100.0f;
+  desc.y = 300.0f;
+  desc.width = 900.0f;
+  desc.height = 400.0f;
+  std::uint64_t panel = 0;
+  const GraceUiStatus panel_status = table->create_panel(me, &desc, &panel);
+  start_host(game, grace);
+  for (int i = 0; i < 300 && grace.state().atlas_generation == 0; ++i) {
+    frames(game, 1);
+    Sleep(20);
+  }
+  until_atlas(game, grace);
+
+  // 1. The tables: three smaller ones with the face's own code points and its measures in proportion; none for the face
+  // without the flag, and none past the third.
+  const auto table_of = [&](std::uint32_t id, GraceUiGlyphTable& out) {
+    out = GraceUiGlyphTable{};
+    out.size = sizeof out;
+    return table->glyph_table(me, id, &out);
+  };
+  GraceUiGlyphTable sizes[4] = {};
+  GraceUiGlyphTable none{};
+  bool alike = table_of(sized_id, sizes[0]) == GRACEUI_OK && sizes[0].glyph_count >= 95;
+  float most_off = 0.0f;
+  constexpr float kShare[] = {1.0f, 0.71f, 0.5f, 0.35f};
+  for (std::uint32_t step = 1; alike && step < 4; ++step) {
+    const GraceUiGlyphTable& own = sizes[0];
+    GraceUiGlyphTable& less = sizes[step];
+    alike = table_of(GRACEUI_FACE_SMALLER_OF(sized_id, step), less) == GRACEUI_OK && less.glyph_count == own.glyph_count &&
+            less.face_id == GRACEUI_FACE_SMALLER_OF(sized_id, step) && less.generation == own.generation &&
+            less.atlas == own.atlas && less.pair_count == own.pair_count &&
+            std::fabs(less.pixel_height - own.pixel_height * kShare[step]) < 0.51f;
+    const float times = alike ? less.pixel_height / own.pixel_height : 1.0f;
+    alike = alike && std::fabs(less.ascent - own.ascent * times) < 0.01f && std::fabs(less.descent - own.descent * times) < 0.01f;
+    for (std::uint32_t i = 0; alike && i < own.glyph_count; ++i) {
+      const GraceUiGlyph& a = own.glyphs[i];
+      const GraceUiGlyph& b = less.glyphs[i];
+      alike = a.code_point == b.code_point && std::fabs(b.advance - a.advance * times) < 0.01f && (a.x1 > a.x0) == (b.x1 > b.x0);
+      if (alike && a.x1 > a.x0) {  // each quad where the face's own is, to a pixel of the small size
+        for (const float off : {b.x0 - a.x0 * times, b.x1 - a.x1 * times, b.y0 - a.y0 * times, b.y1 - a.y1 * times}) {
+          most_off = std::max(most_off, std::fabs(off));
+        }
+      }
+    }
+  }
+  const GraceUiStatus plain_small = table_of(GRACEUI_FACE_SMALLER_OF(plain_id, 1), none);
+  const GraceUiStatus past = table_of(GRACEUI_FACE_SMALLER_OF(sized_id, 4), none);
+  const GraceUiTestState state = grace.state();
+  check(table->has_cap(GRACEUI_CAP_FACE_SIZES, std::strlen(GRACEUI_CAP_FACE_SIZES)) == 1 && sized == GRACEUI_OK &&
+            plain == GRACEUI_OK && panel_status == GRACEUI_OK && alike && most_off < 1.5f && plain_small == GRACEUI_REFUSED &&
+            past == GRACEUI_REFUSED && state.faces_baked == 3 && grace.logged("1 of the mods' faces in three smaller sizes too"),
+        "face sizes: three smaller tables beside the face's own",
+        "the face %s, one without the flag %s; sizes %.1f, %.1f, %.1f and %.1f, %u glyphs in each, %s, quads at most %.2f px "
+        "from the face's own; without the flag %s, a fourth %s; %u faces counted in an atlas of %ux%u",
+        status_name(sized), status_name(plain), static_cast<double>(sizes[0].pixel_height),
+        static_cast<double>(sizes[1].pixel_height), static_cast<double>(sizes[2].pixel_height),
+        static_cast<double>(sizes[3].pixel_height), sizes[0].glyph_count, alike ? "in proportion" : "NOT ALIKE",
+        static_cast<double>(most_off), status_name(plain_small), status_name(past), state.faces_baked, state.atlas_width,
+        state.atlas_height);
+  if (!alike) {
+    grace.print_log();
+    return;
+  }
+
+  // 2. Small words as a box at three quarters of its size draws them, at four heights between the display's pixels: an E's
+  // three strokes, each by its brightest pixel to the right of the stem, against what a whole one lights. Drawn from the
+  // face itself one of them goes out ("Enter" reads "Fnter"); from the nearest size each is there.
+  constexpr float kSize = 11.25f;
+  constexpr const char* kLetters = "EEEEEEEE";
+  const Colour ground{18, 17, 15};
+  const std::uint32_t ink = packed(Colour{232, 226, 208});
+  const auto light = [](std::uint32_t c) {
+    return static_cast<float>(299 * (c & 0xFF) + 587 * ((c >> 8) & 0xFF) + 114 * ((c >> 16) & 0xFF)) / 1000.0f;
+  };
+  const auto capital = [](const GraceUiGlyphTable& in) {
+    const GraceUiGlyph* e = in.glyphs;
+    while (e < in.glyphs + in.glyph_count && e->code_point != 'E') {
+      ++e;
+    }
+    return e;
+  };
+  // An E in the face itself: whole pixels high, standing on its line.
+  const float foot = capital(sizes[0])->y1 / sizes[0].pixel_height * kSize;
+  const float cap = foot - capital(sizes[0])->y0 / sizes[0].pixel_height * kSize;
+  const float thick = cap * 0.112f;  // Noto Sans's own, of its capitals' height
+  struct Strokes {
+    float weakest = 1.0f;  // of a whole one
+    GraceUiStatus status = GRACEUI_OK;
+  };
+  const auto strokes_of = [&](const GraceUiGlyphTable& face, const char* keep) {
+    Strokes out;
+    const float scale = kSize / face.pixel_height;
+    const GraceUiGlyph* const e = capital(face);
+    AtlasText words;
+    for (int k = 0; k < 4; ++k) {
+      const float y = 40.0f + 40.25f * static_cast<float>(k);
+      words.line(face, kLetters, 40.0f, y, scale, ink);
+      words.line(face, "Enter Send   Esc Close   PgUp Earlier", 140.0f, y, scale, ink);
+    }
+    out.status = words.submit(table, me, panel, face, 900.0f, 400.0f);
+    table->show_panel(me, panel);
+    frames(game, 4);
+    const Frame frame = game.frame_and_read(ground, PresentWith::present);
+    save_shot(frame, keep);
+    const float none_of = light(packed(ground));
+    const float whole = (light(ink) - none_of) * std::min(1.0f, thick);
+    for (int k = 0; k < 4; ++k) {
+      const float line = 340.0f + 40.25f * static_cast<float>(k) + foot;
+      float pen = 140.0f;
+      for (const char* c = kLetters; *c != '\0'; ++c, pen += e->advance * scale) {
+        const auto column = static_cast<UINT>(pen + (e->x0 + (e->x1 - e->x0) * 0.6f) * scale);
+        for (const float middle : {line - cap + thick / 2, line - cap * 0.53f, line - thick / 2}) {
+          float brightest = 0.0f;
+          for (const int by : {-1, 0, 1}) {
+            brightest = std::max(brightest, light(frame.at(column, static_cast<UINT>(static_cast<int>(middle) + by))) - none_of);
+          }
+          out.weakest = std::min(out.weakest, brightest / whole);
+        }
+      }
+    }
+    return out;
+  };
+  const Strokes from_own = strokes_of(sizes[0], "face-sizes-own-1920x1080.bmp");
+  const Strokes from_near = strokes_of(sizes[1], "face-sizes-near-1920x1080.bmp");
+  check(from_own.status == GRACEUI_OK && from_near.status == GRACEUI_OK && from_near.weakest > 0.4f &&
+            from_near.weakest > from_own.weakest * 1.5f,
+        "face sizes: small words keep their strokes",
+        "words of %.1f px: the weakest stroke of 32 capitals has %.2f of its light drawn from the face's own %.0f px, and "
+        "%.2f from its %.0f px",
+        static_cast<double>(kSize), static_cast<double>(from_own.weakest), static_cast<double>(sizes[0].pixel_height),
+        static_cast<double>(from_near.weakest), static_cast<double>(sizes[1].pixel_height));
+}
+
+// The atlas as EldenNet fills it: its eight faces, five of them with soft edges and four in smaller sizes too, beside the
+// letters of lists that stand in the world (D523, D544) and the map's marks. Nothing is left out at 1440 lines.
+void run_face_sizes_room(const std::wstring& dll) {
+  Game game(false, 2560, 1440);
+  cursor_into(game.window());
+  GraceUi grace;
+  if (!grace.load(dll)) {
+    fatal("graceui.dll did not load, or lacks the test exports");
+  }
+  const GraceUiApi1* table = grace.table();
+  if (table == nullptr) {
+    fatal("no table");
+  }
+  const Connected mod = connect(table, request_for("eldennet", GRACEUI_VERSION_PACK(0, 2, 203), "As EldenNet",
+                                                   "faces panels display world-panels list-panels list-pictures"));
+  const GraceUiConsumer me = mod.answer.consumer;
+  constexpr std::uint32_t kEdge = GRACEUI_FACE_EDGE;
+  constexpr std::uint32_t kLess = GRACEUI_FACE_SMALLER;
+  const struct {
+    const wchar_t* file;
+    std::uint32_t pixels, flags;
+  } kFaces[] = {{L"fonts\\EBGaramond-Regular.ttf", 30, kEdge | kLess}, {L"fonts\\NotoSans-Regular.ttf", 18, kLess},
+                {L"fonts\\EBGaramond-Italic.ttf", 30, kLess},          {L"fonts\\NotoSans-SemiBold.ttf", 17, kLess},
+                {L"fonts\\EBGaramond-Regular.ttf", 52, kEdge},         {L"fonts\\EBGaramond-SemiBold.ttf", 30, kEdge},
+                {L"fonts\\EBGaramond-SemiBold.ttf", 52, kEdge},        {L"fonts\\NotoSans-SemiBold.ttf", 20, kEdge}};
+  std::uint32_t ids[std::size(kFaces)] = {};
+  std::uint32_t taken = 0;
+  for (std::size_t i = 0; i < std::size(kFaces); ++i) {
+    const std::vector<unsigned char> data = read_file(folder_of_this_program() + kFaces[i].file);
+    taken += !data.empty() && face_of(table, me, data, kFaces[i].pixels, GRACEUI_FACE_SCALED | kFaces[i].flags, ids[i]) == GRACEUI_OK
+                 ? 1u
+                 : 0u;
+  }
+  start_host(game, grace);
+  for (int i = 0; i < 600 && grace.state().atlas_generation == 0; ++i) {
+    frames(game, 1);
+    Sleep(20);
+  }
+  until_atlas(game, grace);
+  std::uint32_t less = 0;
+  std::uint32_t edges = 0;
+  for (std::size_t i = 0; i < std::size(kFaces); ++i) {
+    GraceUiGlyphTable out{};
+    out.size = sizeof out;
+    for (std::uint32_t step = 1; step <= 3; ++step) {
+      less += table->glyph_table(me, GRACEUI_FACE_SMALLER_OF(ids[i], step), &out) == GRACEUI_OK ? 1u : 0u;
+    }
+    edges += table->glyph_table(me, GRACEUI_FACE_EDGES_OF(ids[i]), &out) == GRACEUI_OK ? 1u : 0u;
+  }
+  const GraceUiTestState state = grace.state();
+  const bool lists = grace.logged("in three smaller sizes (D544)");
+  check(taken == 8 && less == 12 && edges == 5 && lists && !grace.logged("left out") && !grace.logged("no room") &&
+            state.atlas_width <= 4096 && state.atlas_height <= 4096,
+        "face sizes: room for them at 1440 lines beside all else",
+        "%u faces taken, %u smaller tables of 12, %u soft edges of 5, the letters of lists in the world %s; an atlas of %ux%u",
+        taken, less, edges, lists ? "in four sizes" : "NOT IN FOUR SIZES", state.atlas_width, state.atlas_height);
+  grace.print_log();
+}
+
 void run_face_edges(const std::wstring& dll) {
   Game game(false, 1920, 1080);
   cursor_into(game.window());
@@ -21881,6 +22099,12 @@ int wmain(int argc, wchar_t** argv) {
   } else if (scenario == L"face-edges") {
     std::printf("-- scenario: a face's soft edges, for words over a bright ground, through ABI 1.25 (D491)\n");
     run_face_edges(dll);
+  } else if (scenario == L"face-sizes") {
+    std::printf("-- scenario: a face in smaller sizes too, for words of any size, through ABI 1.31 (D548)\n");
+    run_face_sizes(dll);
+  } else if (scenario == L"face-sizes-room") {
+    std::printf("-- scenario: the atlas as EldenNet fills it, its faces in smaller sizes among them, at 1440 lines (D548)\n");
+    run_face_sizes_room(dll);
   } else if (scenario == L"absent") {
     std::printf("-- scenario: graceui-sys with GraceUI not installed\n");
     run_absent();
@@ -21916,7 +22140,7 @@ int wmain(int argc, wchar_t** argv) {
             L"examples", L"examples-reversed", L"absent", L"menu", L"menu-mouse", L"menu-recentred", L"menu-taken", L"menu-taken-dinput", L"menu-cursor", L"menu-focus-ring", L"menu-pad", L"menu-away", L"menu-space", L"desktop", L"desktop-kept", L"menu-map", L"menu-graph", L"pictures", L"panel-picture", L"hdr", L"hdr-auto", L"hdr-generator", L"game-space", L"game-space-generator", L"game-space-start", L"game-space-start-hdr", L"game-space-soon",
             L"game-space-by-mod", L"game-space-by-mod-soon", L"game-space-beside", L"game-space-beside-hdr", L"game-space-beside-generator",
             L"game-space-beside-generator-hdr", L"menu-flow", L"typing", L"master", L"slow", L"choose", L"place", L"place-windowed", L"find", L"words", L"editor", L"spike", L"spike-after",
-            L"holder-events", L"pointer", L"open-page", L"settings", L"deck", L"display", L"face-edges", L"quiet", L"standing", L"wares", L"object", L"answers", L"chords", L"bindings", L"hotkey-pause", L"wake", L"on-present", L"frame-times", L"heap-guard", L"heap-guard-off", L"process-end"}) {
+            L"holder-events", L"pointer", L"open-page", L"settings", L"deck", L"display", L"face-edges", L"face-sizes", L"face-sizes-room", L"quiet", L"standing", L"wares", L"object", L"answers", L"chords", L"bindings", L"hotkey-pause", L"wake", L"on-present", L"frame-times", L"heap-guard", L"heap-guard-off", L"process-end"}) {
         run(child_scenario, dll, this_program());
         if (std::wstring_view(child_scenario) == L"copy-beside-mod-reversed") {
           DeleteFileW((folder_of_this_program() + L"GraceUI\\graceui.dll").c_str());  // its GraceUI\ copy (D244)

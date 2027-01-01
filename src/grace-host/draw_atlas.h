@@ -36,13 +36,14 @@ void load_own_fonts() noexcept;
 // scale, §3.13); 0 leaves them out, and the menu cannot open this session (the caller's last try, D167).
 // `content_scale` sizes the mods' GRACEUI_FACE_SCALED faces: each at its pixel height times it, within 6 to 128 px (D180).
 // `standing` bakes that many roles of a list that stands in the world once more, twice as large (D523): 0, a list of
-// rows' kStandingRows, or a grid's kStandingGrid (D524). `standing_small`: and in the smaller sizes of a screen seen from
-// further off, grace-draw's kLetters (D544). False if those smaller sizes left no room for the map's marks or for a mod's
-// soft edges, which come before them: the caller then tries again without them, on a fresh atlas (D546).
+// rows' kStandingRows, or a grid's kStandingGrid (D524). `smaller_too`: and in the smaller sizes of a screen seen from
+// further off, grace-draw's kLetters (D544), and each mod's face that asks for them in smaller sizes of its own (D548).
+// False if those smaller sizes left no room for the map's marks or for a mod's soft edges, which come before them: the
+// caller then tries again without them, on a fresh atlas (D546).
 inline constexpr std::uint32_t kStandingRows = 4;
 inline constexpr std::uint32_t kStandingGrid = 6;
 bool bake(ImFontAtlas* fonts, std::uint32_t mod_faces, float menu_scale, float content_scale, bool plain,
-          std::uint32_t standing, bool standing_small);
+          std::uint32_t standing, bool smaller_too);
 
 // The atlas's generation: 0 before the bake, then 1 for the session (GraceUI 0.1 never rebuilds it).
 std::uint32_t generation() noexcept;

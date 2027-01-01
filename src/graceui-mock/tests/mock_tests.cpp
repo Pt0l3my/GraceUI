@@ -631,7 +631,7 @@ TEST_CASE("a face's soft edges: their own table, for a face registered with them
   face.pixel_height = 20;
   face.data = font;
   face.data_length = sizeof font;
-  face.flags = 4;  // no flag of GraceUI's
+  face.flags = 8;  // no flag of GraceUI's
   std::uint32_t plain = 0;
   std::uint32_t edged = 0;
   CHECK(graceui_mock_api()->register_face(me, &face, &plain) == GRACEUI_REFUSED);
@@ -654,6 +654,46 @@ TEST_CASE("a face's soft edges: their own table, for a face registered with them
   CHECK(graceui_mock_api()->has_cap(GRACEUI_CAP_FACE_EDGES, std::strlen(GRACEUI_CAP_FACE_EDGES)) == 0);
   const GraceUiConsumer older = connect("a-mod").answer.consumer;
   CHECK(graceui_mock_api()->register_face(older, &face, &edged) == GRACEUI_REFUSED);
+}
+
+TEST_CASE("a face in smaller sizes too: three tables of their own, for a face registered with the flag (ABI 1.31, D548)") {
+  graceui_mock_reset();
+  const GraceUiConsumer me = connect("a-mod").answer.consumer;
+  for (const char* cap : {GRACEUI_CAP_FACE_SIZES, GRACEUI_CAP_LIST_APART}) {
+    CHECK(graceui_mock_api()->has_cap(cap, std::strlen(cap)) == 1);
+  }
+  const unsigned char font[4] = {0, 1, 0, 0};
+  GraceUiFaceDesc face{};
+  face.size = sizeof face;
+  face.pixel_height = 20;
+  face.data = font;
+  face.data_length = sizeof font;
+  std::uint32_t plain = 0;
+  std::uint32_t sized = 0;
+  REQUIRE(graceui_mock_api()->register_face(me, &face, &plain) == GRACEUI_OK);
+  face.flags = GRACEUI_FACE_SCALED | GRACEUI_FACE_SMALLER;
+  REQUIRE(graceui_mock_api()->register_face(me, &face, &sized) == GRACEUI_OK);
+  GraceUiGlyphTable baked{};
+  baked.generation = 1;
+  baked.pixel_height = 20;
+  graceui_mock_set_glyph_table(&baked);
+  GraceUiGlyphTable table{};
+  table.size = sizeof table;
+  CHECK(graceui_mock_api()->glyph_table(me, sized, &table) == GRACEUI_OK);
+  CHECK(table.pixel_height == 20);
+  for (const auto& [step, height] : {std::pair{1u, 14.2f}, std::pair{2u, 10.0f}, std::pair{3u, 7.0f}}) {
+    CHECK(graceui_mock_api()->glyph_table(me, GRACEUI_FACE_SMALLER_OF(sized, step), &table) == GRACEUI_OK);
+    CHECK(table.face_id == GRACEUI_FACE_SMALLER_OF(sized, step));
+    CHECK(table.pixel_height == doctest::Approx(height));
+  }
+  CHECK(graceui_mock_api()->glyph_table(me, GRACEUI_FACE_SMALLER_OF(sized, 4), &table) == GRACEUI_REFUSED);
+  CHECK(graceui_mock_api()->glyph_table(me, GRACEUI_FACE_SMALLER_OF(plain, 1), &table) == GRACEUI_REFUSED);
+  CHECK(graceui_mock_api()->glyph_table(me, GRACEUI_FACE_EDGES_OF(sized), &table) == GRACEUI_REFUSED);
+  graceui_mock_reset();
+  graceui_mock_set_minor(30);  // an older GraceUI: no capability, and the flag refused
+  CHECK(graceui_mock_api()->has_cap(GRACEUI_CAP_FACE_SIZES, std::strlen(GRACEUI_CAP_FACE_SIZES)) == 0);
+  const GraceUiConsumer older = connect("a-mod").answer.consumer;
+  CHECK(graceui_mock_api()->register_face(older, &face, &sized) == GRACEUI_REFUSED);
 }
 
 TEST_CASE("a glyph table's pairs: given with the glyphs, and no byte past an older mod's table (ABI 1.26, D493)") {

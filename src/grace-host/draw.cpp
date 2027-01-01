@@ -1273,17 +1273,22 @@ bool bake_atlas() {
   if (scale > 0.0f && session::anyone_uses(GRACEUI_CAP_WORLD_PANELS) && session::anyone_uses(GRACEUI_CAP_LIST_PANELS)) {
     standing = session::anyone_uses(GRACEUI_CAP_LIST_PICTURES) ? atlas::kStandingGrid : atlas::kStandingRows;
   }
-  bool standing_small = standing != 0;  // and smaller, for a screen seen from further off (D544)
+  // And smaller, for a screen seen from further off (D544), as each mod's face that asks for its smaller sizes (D548).
+  bool smaller_too = standing != 0;
+  grace::abi::FaceData one;
+  for (std::uint32_t i = 0; !smaller_too && session::registry().face(i, one); ++i) {
+    smaller_too = one.smaller;
+  }
   for (;;) {
     try {
-      if (atlas::bake(ImGui::GetIO().Fonts, mod_faces, scale, content, plain, standing, standing_small)) {
+      if (atlas::bake(ImGui::GetIO().Fonts, mod_faces, scale, content, plain, standing, smaller_too)) {
         break;
       }
       abandon_context();
       make_context();
-      standing_small = false;
-      log_line("the smaller letters for lists in the world were left out, to make room for the map's marks and the "
-               "mods' soft edges (D544)");
+      smaller_too = false;
+      log_line("the smaller letters, of lists in the world and of the mods' faces, were left out, to make room for the "
+               "map's marks and the mods' soft edges (D544, D548)");
     } catch (const ImGuiAssertion& failed) {
       log_line("the shared atlas could not be baked with %u of the mods' faces%s (a Dear ImGui assertion at line %d: "
                "%.60s)",
@@ -1294,9 +1299,10 @@ bool bake_atlas() {
       }
       abandon_context();
       make_context();
-      if (standing_small) {
-        standing_small = false;  // the first to go: a list in the world is then drawn in its large letters at any distance
-        log_line("the smaller letters for lists in the world were left out, the atlas being full (D544)");
+      if (smaller_too) {
+        smaller_too = false;  // the first to go: a list in the world is then drawn in its large letters at any distance
+        log_line("the smaller letters, of lists in the world and of the mods' faces, were left out, the atlas being full "
+                 "(D544, D548)");
         continue;
       }
       if (standing != 0) {

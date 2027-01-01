@@ -50,6 +50,7 @@ struct ListRow {
   std::optional<std::uint32_t> picture;
   std::string kind;
   std::vector<ListFact> facts;
+  bool apart = false;  // it begins a sort: a new line of pictures, a thin line over it (D547)
 };
 
 struct ListBody {
@@ -156,6 +157,10 @@ class ListView {
   std::optional<Rect> button_box() const;  // the foot's button, while there is one (D541)
 
  private:
+  struct Spot {  // of a grid's picture: each sort begins a line of its own (D547)
+    std::uint32_t line = 0;
+    std::uint32_t column = 0;
+  };
   struct Placed {
     float y = 0;  // from the rows' top
     float h = 0;
@@ -170,6 +175,7 @@ class ListView {
   void picture(Cursor& c, std::optional<std::uint32_t> number, Rect box, std::uint8_t alpha = 255) const;
   bool has_picture(std::optional<std::uint32_t> number) const noexcept;
   void move(int by);
+  void find_spots();
   bool read_on(int by);
   void turn(int by, ListAnswer& out);
   void show_focus();
@@ -191,6 +197,11 @@ class ListView {
   bool held_ = false;
   bool pad_ = false;      // the last device, for the keys' words
   std::size_t focus_ = 0;
+  std::vector<Spot> spots_;      // of each row of a grid
+  std::uint32_t lines_ = 0;      // how many lines they make
+  // The column that going up or down keeps to, past lines too short for it, for as long as the focus is where that led.
+  std::uint32_t column_ = 0;
+  std::size_t column_for_ = npos;
   bool turned_ = false;   // the player turned to another tab, whose rows have yet to come
   std::size_t over_ = npos;      // the row under the pointer
   std::size_t over_tab_ = npos;

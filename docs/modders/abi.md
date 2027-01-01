@@ -155,6 +155,8 @@ mod relies on a feature only if `has_cap` names it, never on GraceUI's version, 
 | `input-look` | `GRACEUI_INPUT_LOOK`, `GRACEUI_EVENT_LOOK` (D540) | 1.30 |
 | `list-press` | A list's `"press"`, its button (D541) | 1.30 |
 | `tap-talk` | `GRACEUI_TAP_TALK` (D542); named by a mod that would press it | 1.30 |
+| `list-apart` | A grid's row with `"apart"`, which begins a sort (D547) | 1.31 |
+| `face-sizes` | `GRACEUI_FACE_SMALLER`, `GRACEUI_FACE_SMALLER_OF` (D548) | 1.31 |
 
 Minor 1.6, a file command's file in poll's event (D226), has no cap of its own.
 
@@ -337,13 +339,16 @@ moves the list where the anchor puts the panel. The checks, the bounds and a mod
 - **`register_face(consumer, &face, &face_id)`**: a TrueType or OpenType font file for GraceUI's one shared atlas,
   before the overlay's warm-up, with its `pixel_height`, its code-point ranges (pairs of first and last; null for
   GraceUI's default) and, from 1.2, `flags` (`GRACEUI_FACE_SCALED`: baked at the player's scale; from 1.25,
-  `GRACEUI_FACE_EDGE`: with soft edges, under its cap `face-edges` alone, since an older GraceUI refuses the flag).
+  `GRACEUI_FACE_EDGE`: with soft edges, under its cap `face-edges` alone, since an older GraceUI refuses the flag; from
+  1.31, `GRACEUI_FACE_SMALLER`: in three smaller sizes too, under its cap `face-sizes` alone).
   `GRACEUI_OK` with its id; `GRACEUI_REFUSED` for a file that is not TrueType or OpenType, a size outside 6 to 128
   pixels, or bad ranges; `GRACEUI_FULL`; `GRACEUI_TOO_LATE` after warm-up.
 - **`glyph_table(consumer, face_id, &table)`**: a face's glyphs in the shared atlas, GraceUI's own among them (face 1:
   the notices' face), for a mod to lay out its own text in its draw lists. `GRACEUI_OK`; `GRACEUI_NOT_READY` before
   warm-up; `GRACEUI_REFUSED` for an unknown face. A draw list built from a table names its `generation`. With
-  `GRACEUI_FACE_EDGES_OF(face_id)`, the face's soft edges ([Words over the game](panels.md#words-over-the-game-125)).
+  `GRACEUI_FACE_EDGES_OF(face_id)`, the face's soft edges ([Words over the game](panels.md#words-over-the-game-125));
+  with `GRACEUI_FACE_SMALLER_OF(face_id, 1)` to `3`, its smaller sizes ([Words of any
+  size](panels.md#words-of-any-size-131)).
   From 1.26, with the pairs of characters that need room between them ([Letters that reach into each
   other](panels.md#letters-that-reach-into-each-other-126)).
 

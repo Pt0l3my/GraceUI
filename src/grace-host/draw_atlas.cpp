@@ -39,7 +39,11 @@ namespace {
 static_assert(std::is_same_v<ImWchar, std::uint32_t>,
               "Dear ImGui's characters are 32-bit (grace_imconfig.h), so a face's ranges reach it as they are");
 
-constexpr std::uint32_t kMaxTables = 1 + 2 * grace::abi::kMaxFaces;  // each mod face's, and its soft edges' (D491)
+// Of a mod's face that asks for them, the sizes after its own (D548), near enough to each other that words of any size
+// down to 0.3 of it are drawn from letters at most a fifth larger or smaller, where no stroke falls between two pixels.
+constexpr float kSmaller[] = {0.71f, 0.5f, 0.35f};
+// Each mod face's, its soft edges' (D491) and its smaller sizes'.
+constexpr std::uint32_t kMaxTables = 1 + (2 + std::size(kSmaller)) * grace::abi::kMaxFaces;
 constexpr DWORD kPathUnits = 32768;
 constexpr wchar_t kNoticeFile[] = L"fonts\\NotoSans-Regular.ttf";
 constexpr char kNoticeFileName[] = "fonts\\NotoSans-Regular.ttf";  // as logged: relative to GraceUI's folder (PV5)
@@ -100,6 +104,7 @@ constinit std::atomic<bool> g_notice_loaded{false};
 constinit Table g_tables[kMaxTables] = {};
 constinit std::uint32_t g_table_count = 0;
 constinit std::uint32_t g_edge_tables = 0;  // of those, soft edges' (D491)
+constinit std::uint32_t g_small_tables = 0;  // and smaller sizes' (D548)
 constinit std::uint32_t g_pairs = 0;        // every face's pairs that need room (D493), for the log
 constinit std::atomic<std::uint32_t> g_generation{0};
 constinit ImFont* g_notice_font = nullptr;
@@ -428,6 +433,39 @@ void add_table(ImFontAtlas* fonts, ImFont* font, std::uint32_t face_id) {
   keep_table(baked, face_id, glyphs, pairs_of(fonts, baked));
 }
 
+// One of a mod's face's smaller sizes (D548), with the face's own measures in proportion, as make_small_face below does for
+// a list's: what a mod laid out by one of them stands as it did by another.
+void add_small_table(ImFont* font, std::uint32_t face_id, std::uint32_t step) {
+  ImFontBaked* const baked = font != nullptr ? font->GetFontBaked(font->LegacySize) : nullptr;
+  const auto end = g_tables + g_table_count;
+  const auto own = std::find_if(g_tables, end, [&](const Table& table) { return table.face_id == face_id; });
+  if (baked == nullptr || own == end || g_table_count >= kMaxTables || own->pixel_height <= 0) {
+    return;
+  }
+  const float times = baked->Size / own->pixel_height;
+  const float down = std::round(own->ascent) * times - std::round(baked->Ascent);
+  auto* glyphs = new std::vector<GraceUiGlyph>();
+  glyphs->reserve(own->glyphs->size());
+  for (const GraceUiGlyph& as : *own->glyphs) {
+    GraceUiGlyph one{as.code_point, as.advance * times, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f};
+    if (const ImFontGlyph* const glyph = baked->FindGlyphNoFallback(static_cast<ImWchar>(as.code_point))) {
+      one = GraceUiGlyph{as.code_point, one.advance, glyph->X0, glyph->Y0 + down, glyph->X1, glyph->Y1 + down,
+                         glyph->U0, glyph->V0, glyph->U1, glyph->V1};
+    }
+    glyphs->push_back(one);
+  }
+  std::vector<GraceUiPair>* pairs = nullptr;
+  if (own->pairs != nullptr) {
+    pairs = new std::vector<GraceUiPair>(*own->pairs);
+    for (GraceUiPair& pair : *pairs) {
+      pair.room *= times;
+    }
+  }
+  g_tables[g_table_count++] = Table{GRACEUI_FACE_SMALLER_OF(face_id, step), baked->Size, own->ascent * times,
+                                    own->descent * times, own->line_gap * times, glyphs, pairs};
+  ++g_small_tables;
+}
+
 // A menu face from its bake, for grace-view's text layout: its glyphs copied once, sorted by code point.
 void make_menu_face(ImFontAtlas* fonts, ImFont* font, grace::view::Face& face) {
   ImFontBaked* baked = font != nullptr ? font->GetFontBaked(font->LegacySize) : nullptr;
@@ -559,11 +597,12 @@ void test_set_limit(std::uint32_t side) noexcept { g_test_limit.store(side, std:
 #endif
 
 bool bake(ImFontAtlas* fonts, std::uint32_t mod_faces, float menu_scale, float content_scale, bool plain,
-          std::uint32_t standing, bool standing_small) {
+          std::uint32_t standing, bool smaller_too) {
   grace::abi::Registry& registry = session::registry();  // sealed by the present thread before this runs (D80)
   // A fresh start: an earlier attempt that failed left nothing GraceUI keeps.
   g_table_count = 0;
   g_edge_tables = 0;
+  g_small_tables = 0;
   g_pairs = 0;
   g_notice_font = nullptr;
   g_notice_grace = false;
@@ -657,7 +696,7 @@ bool bake(ImFontAtlas* fonts, std::uint32_t mod_faces, float menu_scale, float c
   // The larger letters of a list in the world (D523), and its smaller ones (D544), held to the same budget.
   ImFont* standing_fonts[kStandingSizes][std::size(kStandingRoles)] = {};
   g_standing_baked = 0;
-  const std::size_t sizes = !menu || standing == 0 ? 0 : standing_small ? kStandingSizes : 1;
+  const std::size_t sizes = !menu || standing == 0 ? 0 : smaller_too ? kStandingSizes : 1;
   if (sizes != 0) {
     fonts->TexMaxWidth = std::min(fonts->TexMaxWidth, kPlainAtlasMax);
     fonts->TexMaxHeight = std::min(fonts->TexMaxHeight, kPlainAtlasMax);
@@ -697,6 +736,8 @@ bool bake(ImFontAtlas* fonts, std::uint32_t mod_faces, float menu_scale, float c
   ImFont* mod_fonts[grace::abi::kMaxFaces] = {};
   std::uint32_t mod_ids[grace::abi::kMaxFaces] = {};
   bool mod_edged[grace::abi::kMaxFaces] = {};
+  ImFont* mod_small[grace::abi::kMaxFaces][std::size(kSmaller)] = {};  // (D548)
+  bool any_small = false;
   std::uint32_t mod_count = 0;
   ImGuiIO& io = ImGui::GetIO();
   const bool asserts = io.ConfigErrorRecoveryEnableAssert;
@@ -720,6 +761,19 @@ bool bake(ImFontAtlas* fonts, std::uint32_t mod_faces, float menu_scale, float c
     mod_fonts[mod_count] = font;
     mod_ids[mod_count] = face.id;
     mod_edged[mod_count] = face.edged;
+    for (std::size_t step = 0; smaller_too && face.smaller && step < std::size(kSmaller); ++step) {
+      if (!any_small) {
+        fonts->TexMaxWidth = std::min(fonts->TexMaxWidth, kPlainAtlasMax);
+        fonts->TexMaxHeight = std::min(fonts->TexMaxHeight, kPlainAtlasMax);
+        any_small = true;
+      }
+      // As the face itself is baked: twice the samples down, as a tilted list's letters have (D544), made these paler.
+      const ImFontConfig less = face_config();
+      // SAFETY: as above.
+      mod_small[mod_count][step] = fonts->AddFontFromMemoryTTF(const_cast<unsigned char*>(face.data->data()),
+                                                               static_cast<int>(face.data->size()),
+                                                               std::max(pixels * kSmaller[step], 4.0f), &less, ranges);
+    }
     ++mod_count;
   }
   io.ConfigErrorRecoveryEnableAssert = asserts;
@@ -731,7 +785,8 @@ bool bake(ImFontAtlas* fonts, std::uint32_t mod_faces, float menu_scale, float c
   // The map's marks (D313) and the mods' faces' soft edges (D491): every rectangle first, since one that grows the
   // atlas moves the others, the marks before the edges where room is short; then what is drawn in them, before the
   // tables.
-  const bool again = sizes > 1;  // what finds no room has it once the smaller letters are left out (D546)
+  // What finds no room has it once the smaller letters are left out (D546), a list's and the mods' faces' (D548).
+  const bool again = sizes > 1 || any_small;
   const std::vector<ImFontAtlasRectId> marks =
       menu ? pack_map_sprites(fonts, menu_scale, again) : std::vector<ImFontAtlasRectId>();
   std::vector<EdgedFace> edges;
@@ -755,6 +810,13 @@ bool bake(ImFontAtlas* fonts, std::uint32_t mod_faces, float menu_scale, float c
   add_table(fonts, g_notice_font, kNoticeFace);
   for (std::uint32_t i = 0; i < mod_count; ++i) {
     add_table(fonts, mod_fonts[i], mod_ids[i]);
+    for (std::uint32_t step = 0; step < std::size(kSmaller); ++step) {
+      add_small_table(mod_small[i][step], mod_ids[i], step + 1);
+    }
+  }
+  if (g_small_tables > 0) {
+    log_line("the atlas holds %u of the mods' faces in three smaller sizes too (D548)",
+             g_small_tables / static_cast<std::uint32_t>(std::size(kSmaller)));
   }
   if (!edges.empty()) {
     std::vector<float> scratch;
@@ -944,7 +1006,7 @@ float notice_room(std::uint32_t first, std::uint32_t second) noexcept {
   return it != pairs.end() && it->first == first && it->second == second ? it->room : 0.0f;
 }
 std::uint32_t faces_baked() noexcept {
-  return g_generation.load(std::memory_order_acquire) != 0 ? g_table_count - g_edge_tables : 0;
+  return g_generation.load(std::memory_order_acquire) != 0 ? g_table_count - g_edge_tables - g_small_tables : 0;
 }
 
 bool own_folder(std::wstring& out) noexcept {

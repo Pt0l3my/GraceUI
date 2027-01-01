@@ -764,13 +764,13 @@ TEST_CASE("in a grid the arrows go through the goods, and the tabs have their ow
   press(view, Key::down);
   CHECK(at("g11"));  // the last line is short: its last
   press(view, Key::up);
-  CHECK(at("g6"));
+  CHECK(at("g9"));  // and back in the column it came from (D547)
   press(view, Key::up);
   press(view, Key::up);
-  CHECK(at("g1"));
+  CHECK(at("g4"));
   press(view, Key::previous_page);
-  CHECK(at("g1"));
-  CHECK(press(view, Key::activate).id == "g1");
+  CHECK(at("g4"));
+  CHECK(press(view, Key::activate).id == "g4");
   const ListAnswer turned = press(view, Key::next_tab);
   CHECK(turned.kind == Kind::tab);
   CHECK(turned.id == "arms");
@@ -820,6 +820,151 @@ TEST_CASE("more goods than the screen is high for scroll by whole lines, and the
     view.pointer(Pointer{Pointer::Kind::wheel, 100, 300, 0.25f});
   }
   CHECK(view.scroll() == doctest::Approx(at - 208));
+}
+
+namespace {
+
+// Goods in sorts of so many each, as a player's own things stand (D547): "s0" to the last, each sort on a line of its own.
+ListBody sorted(const std::vector<int>& sorts) {
+  ListBody all = goods(0);
+  for (std::size_t s = 0; s < sorts.size(); ++s) {
+    for (int i = 0; i < sorts[s]; ++i) {
+      ListRow r;
+      r.id = "s" + std::to_string(all.rows.size());
+      r.label = "Thing " + std::to_string(all.rows.size());
+      r.value = "40";
+      r.picture = 3;
+      r.apart = i == 0;
+      all.rows.push_back(r);
+    }
+  }
+  return all;
+}
+
+std::vector<Rect> rules_in(const DisplayList& list, const Rect& first) {  // the lines drawn from its top on
+  std::vector<Rect> out;
+  for (const Item& i : list.items) {
+    if (i.shape == Shape::line && i.rect.y > first.y - 8) {
+      out.push_back(i.rect);
+    }
+  }
+  return out;
+}
+
+}  // namespace
+
+TEST_CASE("goods in sorts: each begins a line of its own, with a thin line over it (D547)") {
+  ListBody read;
+  std::string why;
+  REQUIRE(grace::view::read_list(R"({"title": "Yours", "layout": "grid", "rows": [{"id": "a", "label": "A", "apart": true},
+    {"id": "b", "label": "B"}, {"id": "c", "label": "C", "apart": true}]})", read, why));
+  CHECK((read.rows[0].apart && !read.rows[1].apart && read.rows[2].apart));
+  CHECK_FALSE(grace::view::read_list(R"({"title": "Yours", "layout": "grid", "rows": [{"id": "a", "label": "A", "apart": 1}]})", read, why));
+  CHECK(why.find("rows[0].apart") != std::string::npos);
+
+  // Seven, one, and three: lines of five and two, of one, and of three.
+  ListView view;
+  view.set_pictures(kSheet);
+  view.set(sorted({7, 1, 3}));
+  const DisplayList list = laid_grid(view);
+  const auto box = [&](int i) { return *view.row_box("s" + std::to_string(i)); };
+  const float line = box(5).y - box(0).y;
+  CHECK(box(4).y == box(0).y);
+  CHECK(box(6).y == box(5).y);
+  CHECK(box(7).x == box(0).x);
+  CHECK(box(7).y == doctest::Approx(box(5).y + line));
+  CHECK(box(8).x == box(0).x);
+  CHECK(box(8).y == doctest::Approx(box(7).y + line));
+  CHECK(box(10).y == box(8).y);
+  // A thin line over each sort but the first, between the prices above it and its pictures.
+  const std::vector<Rect> rules = rules_in(list, box(0));
+  REQUIRE(rules.size() == 2);
+  for (const auto& [rule, first] : {std::pair{rules[0], 7}, std::pair{rules[1], 8}}) {
+    CHECK(rule.y >= box(first).y);
+    CHECK(rule.w == doctest::Approx(view.design_width() - 2 * 20));
+    for (const Item& i : list.items) {
+      if (i.shape == Shape::image || i.shape == Shape::text) {
+        CHECK_FALSE((i.rect.y < rule.y && i.rect.bottom() > rule.bottom() && i.rect.y > box(0).y));
+      }
+    }
+  }
+  // All of one sort: no line, and as close together as goods in none.
+  view.set(sorted({11}));
+  CHECK(rules_in(laid_grid(view), box(0)).empty());
+  const float close = box(5).y - box(0).y;
+  CHECK(close < line);
+  ListBody plain = sorted({11});
+  plain.rows[0].apart = false;
+  view.set(plain);
+  laid_grid(view);
+  CHECK(box(5).y - box(0).y == close);
+}
+
+TEST_CASE("the arrows go over the lines between sorts, in their own column past a short one (D547)") {
+  ListView view;
+  view.set_pictures(kSheet);
+  view.set(sorted({7, 1, 3, 5}));  // lines: 0-4, 5-6, 7, 8-10, 11-15
+  view.set_held(true);
+  laid_grid(view);
+  const auto goes = [&](Key key, std::string_view to) {
+    press(view, key);
+    laid_grid(view);
+    CHECK(view.focused() == to);
+  };
+  for (int i = 0; i < 4; ++i) {
+    press(view, Key::right);
+  }
+  CHECK(view.focused() == "s4");
+  goes(Key::down, "s6");   // the last of a short line
+  goes(Key::down, "s7");
+  goes(Key::down, "s10");
+  goes(Key::down, "s15");  // and in the fifth column again, where one is
+  goes(Key::down, "s15");
+  goes(Key::up, "s10");
+  goes(Key::up, "s7");
+  view.set(sorted({7, 1, 3, 5}));  // the same goods again, as at a new sum: still in its column
+  goes(Key::up, "s6");
+  goes(Key::up, "s4");
+  goes(Key::up, "s4");
+  goes(Key::right, "s5");  // from one line's end to the next one's start, over a thin line too
+  goes(Key::right, "s6");
+  goes(Key::right, "s7");
+  goes(Key::right, "s8");
+  goes(Key::up, "s7");     // its own column is the first now
+  goes(Key::up, "s5");
+  goes(Key::left, "s4");
+
+  // A sort that comes before the one in focus moves it a line on: it stays in sight.
+  ListBody few = sorted({5, 5, 5});
+  view.set(few);
+  press(view, Key::previous_page);
+  press(view, Key::previous_page);
+  press(view, Key::down);
+  press(view, Key::down);
+  laid_grid(view, 560);
+  const std::string on(view.focused());
+  few.rows[1].apart = few.rows[2].apart = few.rows[3].apart = few.rows[4].apart = true;
+  view.set(few);
+  laid_grid(view, 560);
+  CHECK(view.scrolls());
+  CHECK(view.focused() == on);
+  CHECK(view.row_box(on).has_value());
+
+  // More sorts than the panel is high for: by whole lines, each in sight as the focus comes to it.
+  view.set(sorted({1, 2, 1, 6, 1, 1, 3, 1, 9, 1}));
+  for (int i = 0; i < 20; ++i) {
+    laid_grid(view, 600);
+    REQUIRE(view.scrolls());
+    const auto at = view.row_box(view.focused());
+    REQUIRE(at);
+    CHECK(at->bottom() <= view.height());
+    press(view, Key::down);
+  }
+  CHECK(view.focused() == "s25");
+  press(view, Key::previous_page);
+  laid_grid(view, 600);
+  CHECK(view.focused() != "s25");
+  CHECK(view.row_box(view.focused()).has_value());
 }
 
 TEST_CASE("a grid scrolled at one size stands on whole lines at another, and when it takes a list of rows' place") {

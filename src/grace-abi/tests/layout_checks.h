@@ -465,7 +465,7 @@ GU_AT(GraceUiPresentHook, user, 24);
  * table's pairs, with their cap and no new slot (D493); 1.27 set_panel_place and set_panel_list, the 40th and 41st, a
  * list's event and a hotkey's release (G54); 1.28 set_list_pictures, the 42nd (G55); 1.29 tap_list and
  * hold_back_player, the 43rd and 44th, and a tap's end in GraceUiEvent (G56). */
-GU_ASSERT(GRACEUI_ABI_MAJOR == 1u && GRACEUI_ABI1_MINOR == 30u, "ABI 1.30");
+GU_ASSERT(GRACEUI_ABI_MAJOR == 1u && GRACEUI_ABI1_MINOR == 31u, "ABI 1.31");
 GU_ASSERT(GRACEUI_TAP_TALK == 4u && GRACEUI_INPUT_LOOK == 4u && GRACEUI_EVENT_LOOK == 19u, "the 1.30 values");
 GU_ASSERT(GRACEUI_TAP_UP == 1u && GRACEUI_TAP_DOWN == 2u && GRACEUI_TAP_CHOOSE == 3u && GRACEUI_TAP_TAKEN == 0u &&
               GRACEUI_TAP_NOT_ALLOWED == 1u && GRACEUI_TAP_INPUT_HELD == 2u && GRACEUI_TAP_PLAYER == 3u &&
@@ -473,6 +473,9 @@ GU_ASSERT(GRACEUI_TAP_UP == 1u && GRACEUI_TAP_DOWN == 2u && GRACEUI_TAP_CHOOSE =
               GRACEUI_TAP_NOT_NOW == 7u && GRACEUI_TAP_END_GIVEN == 1u && GRACEUI_TAP_END_PLAYER == 2u &&
               GRACEUI_TAP_END_UNREAD == 3u && GRACEUI_TAP_END_STOPPED == 4u && GRACEUI_EVENT_TAP == 18u,
           "the taps for the game's own list (D530)");
+GU_ASSERT(GRACEUI_FACE_SMALLER == 4u && GRACEUI_FACE_SMALLER_OF(16u, 1u) == 0x10000010u &&
+              GRACEUI_FACE_SMALLER_OF(16u, 3u) == 0x30000010u,
+          "a face's smaller sizes: one flag and an id of their own");
 GU_ASSERT(GRACEUI_FACE_SCALED == 1u && GRACEUI_FACE_EDGE == 2u && GRACEUI_FACE_EDGES_OF(16u) == 0x80000010u &&
               GRACEUI_FACE_EDGES_OF(GRACEUI_FACE_EDGES_OF(16u)) == 0x80000010u,
           "a face's flags, and its edges' id (D180, D491)");

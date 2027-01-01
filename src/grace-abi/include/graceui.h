@@ -49,7 +49,7 @@ extern "C" {
 
 /* The ABI major this header describes, and its minor: the number of the newest appends (0: the first table). */
 #define GRACEUI_ABI_MAJOR 1u
-#define GRACEUI_ABI1_MINOR 30u /* 1: a holder's events and set_caret (GraceUI 0.2.1, D176); 2: the display and scaled
+#define GRACEUI_ABI1_MINOR 31u /* 1: a holder's events and set_caret (GraceUI 0.2.1, D176); 2: the display and scaled
                                  faces (GraceUI 0.2.2, D180); 3: pad chords (GraceUI 0.2.14, D204); 4: a hotkey's
                                  binding as the player set it (GraceUI 0.2.16, D210); 5: a wait handle for the mod's
                                  events (GraceUI 0.2.17, D212); 6: an uploaded file with its command (GraceUI 0.2.26,
@@ -76,7 +76,8 @@ extern "C" {
                                  a grid of pictures (GraceUI 0.2.195, G55); 29: the game's own list answered for the
                                  player, by a mod they allow it (GraceUI 0.2.198, G56); 30: a standing panel of a
                                  fixed size in the world, the camera turned while a panel holds the mouse, a list's
-                                 button, and a fourth tap (GraceUI 0.2.201, D539 to D542) */
+                                 button, and a fourth tap (GraceUI 0.2.201, D539 to D542); 31: a face in smaller sizes
+                                 too, and goods in sorts (GraceUI 0.2.203, D547, D548) */
 
 /*
  * GraceUI's own version (GRACEUI_VERSION_PACK). Needs no start: callable from any thread, at any time after the DLL is
@@ -241,6 +242,10 @@ typedef uint32_t GraceUiStatus;
 #define GRACEUI_CAP_LIST_PRESS "list-press" /* a list's "press", its button in the foot: since 0.2.201, ABI 1.30
                                                (D541) */
 #define GRACEUI_CAP_TAP_TALK "tap-talk" /* GRACEUI_TAP_TALK: since 0.2.201, ABI 1.30 (D542) */
+#define GRACEUI_CAP_LIST_APART "list-apart" /* a grid's row with "apart", which begins a sort: since 0.2.203, ABI 1.31
+                                               (D547) */
+#define GRACEUI_CAP_FACE_SIZES "face-sizes" /* GRACEUI_FACE_SMALLER and GRACEUI_FACE_SMALLER_OF: since 0.2.203, ABI 1.31
+                                               (D548) */
 
 /* A connected mod's handle, which every slot after connect takes; 0 is none. */
 typedef uint64_t GraceUiConsumer;
@@ -352,6 +357,18 @@ typedef struct GraceUiFaceDesc {
  * An older GraceUI refuses the flag: ask has_cap(GRACEUI_CAP_FACE_EDGES) first. */
 #define GRACEUI_FACE_EDGE 2u
 #define GRACEUI_FACE_EDGES_OF(face_id) ((0u + (face_id)) | 0x80000000u)
+
+/* A face in smaller sizes too (ABI 1.31, D548), for words drawn at more than one size, such as a box whose size the
+ * player sets. A face drawn at less than about 0.7 of the size it was baked at loses strokes: whole rows of its glyphs
+ * fall between two of the display's. With this flag it is baked at about 0.71, 0.5 and 0.35 of its size as well, and
+ * glyph_table answers for each by GRACEUI_FACE_SMALLER_OF(face_id, step), step 1 to 3. Each has the face's own code
+ * points, and its advances, ascent and pairs in proportion to its pixel_height: lay the words out once, and draw each
+ * run from the table whose pixel_height is nearest to the size it is drawn at, scaled by that size / pixel_height. They
+ * have no soft edges (GRACEUI_FACE_EDGE is for the face itself) and count as no faces of their own. Where the atlas is
+ * full they are the first to be left out: glyph_table then refuses them, and the face itself is drawn smaller, as
+ * before. An older GraceUI refuses the flag: ask has_cap(GRACEUI_CAP_FACE_SIZES) first. */
+#define GRACEUI_FACE_SMALLER 4u
+#define GRACEUI_FACE_SMALLER_OF(face_id, step) ((0u + (face_id)) | ((0u + (step)) << 28))
 
 typedef struct GraceUiGlyph {
   uint32_t code_point;
@@ -611,7 +628,8 @@ typedef struct GraceUiPlace {
  * "picture", the title's own, and "note_picture", the sign of what is paid with, drawn before "note" and before each
  * value. A picture that isn't there yet leaves its row's or its tab's name in its place. Over the goods stands the name
  * of the one looked at, and under them its picture once more with what else there is to say of it: its "kind", up to
- * four "facts" (each a "label" and a "value") and its "note". "dear" draws a value in red: the player can't pay it. The
+ * four "facts" (each a "label" and a "value") and its "note". "dear" draws a value in red: the player can't pay it.
+ * "apart" (ABI 1.31, D547) says that a sort begins with this row: it starts a new line, with a thin line over it. The
  * arrows go through the goods, left and right too; Q and E, or LB and RB, turn the tabs. A grid has no "text" (it is
  * refused with one), and draws no row's "icon":
  *

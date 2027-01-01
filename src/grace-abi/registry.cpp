@@ -485,7 +485,7 @@ std::uint32_t Registry::textures_ready() const noexcept {
 // ---- Faces.
 
 Registered Registry::begin_face(GraceUiConsumer owner, std::uint32_t budget, float pixel_height,
-                                std::uint32_t& slot, bool scaled, bool edged) noexcept {
+                                std::uint32_t& slot, bool scaled, bool edged, bool smaller) noexcept {
   if (owner == 0 || !(pixel_height >= kFacePixelsMin && pixel_height <= kFacePixelsMax)) {
     return Registered::invalid;
   }
@@ -504,6 +504,7 @@ Registered Registry::begin_face(GraceUiConsumer owner, std::uint32_t budget, flo
       faces_[i].pixel_height = pixel_height;
       faces_[i].scaled = scaled;
       faces_[i].edged = edged;
+      faces_[i].smaller = smaller;
       ++entry.faces;
       slot = i;
       return Registered::ok;
@@ -580,6 +581,7 @@ bool Registry::face(std::uint32_t index, FaceData& out) const noexcept {
       out.pixel_height = face.pixel_height;
       out.scaled = face.scaled;
       out.edged = face.edged;
+      out.smaller = face.smaller;
       out.data = &face.data;
       out.ranges = &face.ranges;
       return true;

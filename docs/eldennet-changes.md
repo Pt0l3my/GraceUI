@@ -4116,3 +4116,18 @@ For your K1433 to K1435 and Support's ESG48. Nothing old changes by itself: each
   which takes the mouse for 150 ms and the tap after it; your own hold goes on. This works since 0.2.198.
 - **The slider's picture** (D543): `preview = "beside"` for the floating menu's size and `"box"` for the chat box's, on the
   number settings themselves. Default 100, 50 to 200, steps of 5, as you have them.
+
+## 238. Letters of any size, and the line between sorts (2027-01-01, D547, D548; 0.2.203, ABI 1.31)
+
+From the pictures of wip/b41's floating screens (GR239), and for your 0024 §10. Nothing old changes by itself.
+
+- **The chat box's letters** (D548): where `has_cap("face-sizes")` answers 1, register the text's, the ui's, the italic's
+  and the label's face with `GRACEUI_FACE_SMALLER` beside the flags they have. Each then has three smaller tables,
+  `glyph_table` for `GRACEUI_FACE_SMALLER_OF(id, 1)` to `3`, at about 0.71, 0.5 and 0.35 of its size. Draw each run of
+  words from the one whose `pixel_height` is nearest to the size it is drawn at. Your layout stays as it is: advances,
+  ascent and pairs are in proportion. Leave the table in use until another is nearer by about a tenth, as you have it.
+  At 200 the box is drawn at one and a half times the old size: what is largest there may need a larger face.
+- **If the atlas is full** the smaller tables are refused, and you draw the face itself smaller, as now. GraceUI's log
+  says "the smaller letters ... were left out".
+- **Sorts** (D547): `"apart": true` on the first row of each sort in a grid, where `has_cap("list-apart")` answers 1. A
+  merchant's own page has no such line.

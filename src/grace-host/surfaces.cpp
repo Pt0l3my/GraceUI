@@ -226,7 +226,8 @@ GraceUiStatus register_face(GraceUiConsumer consumer, float pixel_height, std::u
   const bool edged = (flags & GRACEUI_FACE_EDGE) != 0;
   std::uint32_t slot = 0;
   switch (registry.begin_face(consumer, eldennet ? grace::abi::kFacesEldenNet : grace::abi::kFacesPerMod,
-                              pixel_height, slot, (flags & GRACEUI_FACE_SCALED) != 0, edged)) {
+                              pixel_height, slot, (flags & GRACEUI_FACE_SCALED) != 0, edged,
+                              (flags & GRACEUI_FACE_SMALLER) != 0)) {
     case grace::abi::Registered::ok: break;
     case grace::abi::Registered::invalid:
       refused("register_face", "a size outside 6 to 128 pixels");
@@ -265,7 +266,8 @@ GraceUiStatus register_face(GraceUiConsumer consumer, float pixel_height, std::u
     // bake can then never ask Dear ImGui for more than its largest texture holds.
     const std::uint64_t cells = grace::abi::face_cells(data.data(), data.size(),
                                                        range_count == 0 ? nullptr : ranges.data(), pixel_height);
-    // Its soft edges' room beside them (D491): the same whatever its size.
+    // Its soft edges' room beside them (D491): the same whatever its size. Its smaller sizes (D548) are not counted: they
+    // are the first to go where the atlas is full, and the face is there without them.
     const std::uint64_t edges =
         edged ? grace::abi::edge_area(data.data(), data.size(), range_count == 0 ? nullptr : ranges.data()) : 0;
     if (registry.reserve_area(slot, grace::abi::face_area(cells, pixel_height) + edges, eldennet) !=
