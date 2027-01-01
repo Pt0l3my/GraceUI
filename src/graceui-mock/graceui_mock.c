@@ -188,7 +188,9 @@ static struct {
   uint32_t in_present;
   uint32_t warmed_up;
   GraceUiGlyphTable glyphs;
-  GraceUiGlyphTable smaller[3]; /* a face's smaller sizes (ABI 1.31, D548): `glyphs` in proportion, the mock's own */
+  GraceUiGlyphTable smaller[3]; /* a face's smaller sizes (ABI 1.31, D548): `glyphs` in proportion, and what it points to */
+  GraceUiGlyph* smaller_glyphs[3];
+  GraceUiPair* smaller_pairs[3];
   MockMod mods[GRACEUI_MODS_MAX];
   uint32_t mod_count;
   MockCapture captures[MOCK_CAPTURES_MAX]; /* waiting until the test ends them (ABI 1.17, D369) */
@@ -2641,8 +2643,10 @@ static void build_table(void) {
 static void drop_smaller(void) {
   uint32_t i;
   for (i = 0; i < 3; ++i) {
-    free((void*)g.smaller[i].glyphs);
-    free((void*)g.smaller[i].pairs);
+    free(g.smaller_glyphs[i]);
+    free(g.smaller_pairs[i]);
+    g.smaller_glyphs[i] = NULL;
+    g.smaller_pairs[i] = NULL;
     memset(&g.smaller[i], 0, sizeof g.smaller[i]);
   }
 }
@@ -2681,9 +2685,9 @@ static void make_smaller(void) {
       pairs[k].room *= times;
     }
     out->glyph_count = glyphs != NULL ? out->glyph_count : 0;
-    out->glyphs = glyphs;
+    out->glyphs = g.smaller_glyphs[i] = glyphs;
     out->pair_count = pairs != NULL ? out->pair_count : 0;
-    out->pairs = pairs;
+    out->pairs = g.smaller_pairs[i] = pairs;
   }
 }
 
