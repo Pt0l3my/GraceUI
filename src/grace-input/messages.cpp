@@ -295,7 +295,7 @@ Decision MessageRules::ime() noexcept {
 
 Decision MessageRules::raw_input(std::uint8_t device, bool moves_only) noexcept {
   Decision decision;
-  if (follow().takes(device) && !(device == want_mouse && moves_only && capture_->looking())) {
+  if (follow().takes(device) && !(device == want_mouse && moves_only && capture_->turns_camera())) {
     decision.route = Route::default_proc;
   }
   return decision;

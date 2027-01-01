@@ -701,3 +701,56 @@ TEST_CASE("a screen too far off its height to be slid whole, or behind the camer
     CHECK(std::fabs(used.corner.y - still.corner.y) <= draw::kWorldSlideMost + 0.01f);
   }
 }
+
+TEST_CASE("in use it never jumps, however steeply the camera looks down or up at it (D546)") {
+  // The camera round the character from under the ground to high above, a quarter of a degree a frame.
+  const auto steepest = [](bool in_use, float fov, float distance, float yaw) {
+    WorldState state;
+    bool seen = false;
+    float last_x = 0;
+    float last_y = 0;
+    float most = 0;
+    for (float pitch = -60; pitch <= 75; pitch += 0.25f) {
+      const float a = yaw * kRad;
+      const float b = pitch * kRad;
+      WorldPlace p;
+      p.forward = Vec3{-std::sin(a) * std::cos(b), -std::sin(b), std::cos(a) * std::cos(b)};
+      p.right = Vec3{std::cos(a), 0, std::sin(a)};
+      p.up = Vec3{-std::sin(a) * std::sin(b), std::cos(b), std::cos(a) * std::sin(b)};
+      p.camera = Vec3{-p.forward.x * distance, 1.4f - p.forward.y * distance, -p.forward.z * distance};
+      p.fov_y = fov * kRad;
+      p.world_up = Vec3{0, 1, 0};
+      p.beside = Vec3{0, 0, 1.5f};
+      p.height = 1.75f;
+      p.faces = Vec3{0, 0, 0};
+      p.object_size = 1;
+      REQUIRE(draw::valid_place(p));
+      WorldScreen s;
+      for (int i = 0; i < (seen ? 1 : 200); ++i) {
+        s = draw::stand(p, 700, 760, kWide, kHigh, 1.0f / 60, state, in_use);
+      }
+      float x = 0;
+      float y = 0;
+      if (!s.visible || s.alpha < 0.3f || !draw::to_display(s, 350, 0, x, y)) {
+        seen = false;
+        continue;
+      }
+      most = seen ? std::max(most, std::hypot(x - last_x, y - last_y)) : most;
+      last_x = x;
+      last_y = y;
+      seen = true;
+    }
+    return most;
+  };
+  for (const float fov : {48.0f, 65.0f}) {
+    for (const float distance : {2.0f, 3.0f, 5.0f}) {
+      for (const float yaw : {0.0f, 25.0f, 50.0f}) {
+        CAPTURE(fov);
+        CAPTURE(distance);
+        CAPTURE(yaw);
+        CHECK(steepest(false, fov, distance, yaw) < 9);
+        CHECK(steepest(true, fov, distance, yaw) < 16);  // it was up to 840 pixels, at 54 to 62 degrees down
+      }
+    }
+  }
+}

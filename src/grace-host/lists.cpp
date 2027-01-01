@@ -260,6 +260,7 @@ void input_to(Own& o, const Held& held, const Input& in) {
     return;  // its list was taken away
   }
   hold(shown);
+  shown.view.set_now(input::now_ms());
   answer(held, shown.view.input(in));
   shown.dirty = true;
 }
@@ -364,6 +365,7 @@ void pointer_to(Own& o, const Held& held, const grace::input::Mail& mail) {
   } else {
     p.kind = Pointer::Kind::move;
   }
+  shown.view.set_now(input::now_ms());
   answer(held, shown.view.pointer(p));
   shown.dirty = true;
 }
@@ -400,6 +402,7 @@ void take_asked(Own& o) {
       shown.panel = asked.panel;
       shown.consumer = asked.consumer;
     }
+    shown.view.set_now(input::now_ms());
     shown.view.set(std::move(*asked.body));
     asked.body.reset();
     shown.dirty = true;

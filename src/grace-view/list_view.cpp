@@ -320,6 +320,11 @@ void ListView::set(ListBody body) {
     focus_ = same;
     return;
   }
+  // The row in focus is gone: what was pressed for it is not for the one that comes in its place (D546).
+  down_button_ = false;
+  if (!kept.empty()) {
+    settled_ = now_ + kSettleMs;
+  }
   // Another tab's, another question's, or the first of all: from its top, on the one talked about if there is one.
   if (first || said_anew) {
     scroll_ = 0;
@@ -427,6 +432,12 @@ bool ListView::may_press(std::size_t row) const noexcept {
   return row < body_.rows.size() && !body_.rows[row].off && body_.rows[row].press && body_.choose;
 }
 
+std::size_t ListView::looked() const noexcept {
+  // In a grid the one under the mouse is named and told of under the goods, before any press.
+  const std::size_t row = body_.grid && over_ < body_.rows.size() ? over_ : focus_;
+  return row < body_.rows.size() ? row : npos;
+}
+
 ListAnswer ListView::press(std::size_t row) const {
   if (!may_press(row)) {
     return {};
@@ -456,6 +467,9 @@ ListAnswer ListView::input(const Input& in) {
   const int across = body_.grid ? static_cast<int>(body_.columns) : 1;
   const int page = std::max(across, (seen / across - 1) * across);
   looked_at_.clear();  // the keys have the focus now: the mouse begins anew with a look
+  if (in.key != Key::activate) {
+    settled_ = now_;  // the player has looked
+  }
   switch (in.key) {
     case Key::up: move(-across); break;
     case Key::down: move(across); break;
@@ -477,7 +491,7 @@ ListAnswer ListView::input(const Input& in) {
       }
       break;
     case Key::activate:
-      if (in.repeat) {
+      if (in.repeat || settling()) {
         break;
       }
       if (!body_.grid && focus_ < placed_.size() &&
@@ -572,7 +586,9 @@ ListAnswer ListView::pointer(const Pointer& p) {
         drag_from_ = p.y >= thumb_.y && p.y < thumb_.bottom() ? p.y - thumb_.y : thumb_.h / 2;
         return pointer(Pointer{Pointer::Kind::move, p.x, p.y});
       }
-      over_button_ = down_button_ = within(button_, p.x, p.y);
+      over_button_ = within(button_, p.x, p.y);
+      down_button_ = over_button_ && !settling() && focus_ < body_.rows.size();
+      down_for_ = down_button_ ? body_.rows[focus_].id : std::string();
       over_ = down_ = row_at(p.x, p.y);
       over_tab_ = down_tab_ = tab_at(p.x, p.y);
       if (down_ != npos) {
@@ -584,7 +600,9 @@ ListAnswer ListView::pointer(const Pointer& p) {
         break;
       }
       if (!dragging_ && down_button_ && within(button_, p.x, p.y)) {
-        out = press(focus_);
+        if (focus_ < body_.rows.size() && body_.rows[focus_].id == down_for_) {
+          out = press(focus_);
+        }
         looked_at_.clear();
       } else if (!dragging_ && down_ != npos && down_ == row_at(p.x, p.y)) {
         // With a button the first click is a look, and the second on the same row its press (D541).
@@ -897,7 +915,7 @@ void ListView::draw_foot(Cursor& c, float pad) {
            std::ceil(c.width(what, TypeRole::ui_sm)) + px(20);
   };
   if (has_button) {
-    // The key's cap, then the menu's own gold button (page_view.cpp), at half while the row in focus can't be pressed.
+    // The key's cap, then the menu's own gold button (page_view.cpp), at half while the row looked at can't be pressed.
     const std::string_view key = pad_ ? "A" : "Enter";
     const float key_w = std::ceil(c.width(key, TypeRole::ui_sm));
     const float w = std::max(cap_h, key_w + 2 * px(7));
@@ -905,7 +923,8 @@ void ListView::draw_foot(Cursor& c, float pad) {
     c.text(key, TypeRole::ui_sm, x + std::round((w - key_w) / 2), top + std::round((cap_h - small) / 2), key_w + 1,
            Colour::ink_hi);
     x += w + gap;
-    const bool live = may_press(focus_);
+    const std::size_t on = looked();  // the one told of above it
+    const bool live = may_press(on);
     const float back_w = body_.back ? cap_w(pad_ ? "B" : "Esc", "Back") : 0.0f;
     const float tab_w = body_.tabs.size() > 1 && !body_.grid ? cap_w(pad_ ? "LB RB" : "Q E", "Tab") : 0.0f;
     const float said = std::ceil(c.width(body_.press, TypeRole::ui));
@@ -923,12 +942,11 @@ void ListView::draw_foot(Cursor& c, float pad) {
     button_ = box;
     x = box.right() + px(14);
     // Why it can't be, in the room there is before the keys' words; one that is off says so where its note would be.
-    if (focus_ < body_.rows.size() && !body_.rows[focus_].press && !body_.rows[focus_].off &&
-        !body_.rows[focus_].why.empty()) {
+    if (on != npos && !body_.rows[on].press && !body_.rows[on].off && !body_.rows[on].why.empty()) {
       const float room = width_ - pad - x - back_w - tab_w;
-      const float why_w = std::min(room, std::ceil(c.width(body_.rows[focus_].why, TypeRole::ui_sm)));
+      const float why_w = std::min(room, std::ceil(c.width(body_.rows[on].why, TypeRole::ui_sm)));
       if (why_w >= px(40)) {
-        c.text(body_.rows[focus_].why, TypeRole::ui_sm, x, foot_top + std::round((foot - small) / 2), why_w + 1,
+        c.text(body_.rows[on].why, TypeRole::ui_sm, x, foot_top + std::round((foot - small) / 2), why_w + 1,
                Colour::rot);
         x += why_w + px(20);
       }

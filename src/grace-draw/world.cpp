@@ -11,6 +11,10 @@ namespace grace::draw {
 namespace {
 
 constexpr float kNearest = 0.05f;    // in front of the camera, at the least
+// How far up the picture a metre upwards takes a corner, in pictures of depth 1: with this little a slide is of no help,
+// and with that much it is done whole (D546).
+constexpr float kSlideNone = 0.1f;
+constexpr float kSlideAll = 0.45f;
 constexpr float kFarthest = 1.0e6f;  // a place's numbers at most
 constexpr float kBeyondMost = 2;     // a soft edge past the panel's own, in its pixels
 constexpr float kLines = 1080;       // the display that kWorldPixel is for: the panel's own pixels go by its lines
@@ -69,21 +73,23 @@ float slide(const WorldScreen& s, const Vec3& middle, const Vec3& half_across, c
   const float deepen = dot(p.world_up, p.forward);  // ... and into it
   float highest = kWorldSlideMost;
   float lowest = -kWorldSlideMost;
+  float helps = 1;  // how much of it is done: less and less as it stops being of any help, and so never a jump (D546)
   for (const float side : {-1.0f, 1.0f}) {
     for (const bool upper : {true, false}) {
       const Vec3 from = middle + half_across * side + half_up * (upper ? 1.0f : -1.0f) - p.camera;
       const float depth = dot(from, p.forward);
       const float line = (s.middle_y - (upper ? top : bottom)) / s.lens;  // where it may be at the most, one unit off
       const float per = lift - line * deepen;
-      if (depth < kNearest || per < 0.1f) {
+      if (depth <= kNearest || per <= kSlideNone) {
         return 0;  // behind the camera, or seen from straight above or below: nothing to be done so
       }
+      helps = std::min({helps, (per - kSlideNone) / (kSlideAll - kSlideNone), depth / kNearest - 1});
       const float there = (line * depth - dot(from, p.up)) / per;
       (upper ? highest : lowest) = upper ? std::min(highest, there) : std::max(lowest, there);
     }
   }
   const float by = lowest <= highest ? std::clamp(0.0f, lowest, highest) : (lowest + highest) / 2;
-  return std::clamp(by, -kWorldSlideMost, kWorldSlideMost);
+  return std::clamp(by, -kWorldSlideMost, kWorldSlideMost) * helps * helps;
 }
 
 // How much of the display the screen about `s.middle` takes, as a share of the most it may, by its four corners as they

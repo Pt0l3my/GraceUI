@@ -663,21 +663,24 @@ void relative_motion(MotionSource source, std::int32_t dx, std::int32_t dy) noex
   g_echo_lock.lock();
   const bool echo = g_echo.heard(dx, dy, now);
   g_echo_lock.unlock();
-  if (echo || g_capture.looking()) {
-    return;  // GraceUI's own move of the cursor (D442); or the camera's, the pointer staying where it is (D540)
+  if (echo) {
+    return;  // GraceUI's own move of the cursor (D442)
   }
+  // The camera's while the player turns it (D540): the pointer stays where it is. It has come all the same, so that the
+  // cursor stays put aside (D442) and its place is not taken for the pointer's afterwards (D546).
+  const bool camera = g_capture.looking();
   g_motion_holder.store(holder.generation, std::memory_order_relaxed);
   if (source == MotionSource::raw_input || now - g_motion_raw_at.load(std::memory_order_relaxed) >= kMotionLiveMs) {
     g_look_x.fetch_add(dx, std::memory_order_relaxed);
     g_look_y.fetch_add(dy, std::memory_order_relaxed);
   }
   if (source == MotionSource::raw_input) {
-    g_motion_raw_x.fetch_add(dx, std::memory_order_relaxed);
-    g_motion_raw_y.fetch_add(dy, std::memory_order_relaxed);
+    g_motion_raw_x.fetch_add(camera ? 0 : dx, std::memory_order_relaxed);
+    g_motion_raw_y.fetch_add(camera ? 0 : dy, std::memory_order_relaxed);
     g_motion_raw_at.store(now, std::memory_order_relaxed);
   } else if (now - g_motion_raw_at.load(std::memory_order_relaxed) >= kMotionLiveMs) {
-    g_motion_dinput_x.fetch_add(dx, std::memory_order_relaxed);
-    g_motion_dinput_y.fetch_add(dy, std::memory_order_relaxed);
+    g_motion_dinput_x.fetch_add(camera ? 0 : dx, std::memory_order_relaxed);
+    g_motion_dinput_y.fetch_add(camera ? 0 : dy, std::memory_order_relaxed);
     g_motion_dinput_at.store(now, std::memory_order_relaxed);
   }
 }

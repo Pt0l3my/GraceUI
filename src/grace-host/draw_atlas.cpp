@@ -128,7 +128,7 @@ constinit grace::view::MapSprites* g_map_sprites = nullptr;  // made at the bake
 // once its faces are baked; none, with one log line, where the atlas has no room for them all, and the map draws its
 // marks as shapes (D312). Before the glyph tables are read, and with nothing drawn yet: a rectangle that grows the
 // atlas repacks it, moving the glyphs and the other rectangles.
-std::vector<ImFontAtlasRectId> pack_map_sprites(ImFontAtlas* fonts, float scale) {
+std::vector<ImFontAtlasRectId> pack_map_sprites(ImFontAtlas* fonts, float scale, bool again) {
   const std::vector<grace::view::MapSpriteShape> shapes = grace::view::map_sprite_shapes(scale);
   std::vector<ImFontAtlasRectId> ids;
   ids.reserve(shapes.size());
@@ -147,8 +147,10 @@ std::vector<ImFontAtlasRectId> pack_map_sprites(ImFontAtlas* fonts, float scale)
       fonts->RemoveCustomRect(id);
     }
     ids.clear();
-    log_line("the shared atlas has no room for the map's marks: they are drawn as shapes, the walk's item alone with "
-             "its icon");
+    if (!again) {
+      log_line("the shared atlas has no room for the map's marks: they are drawn as shapes, the walk's item alone with "
+               "its icon");
+    }
   }
   return ids;
 }
@@ -276,13 +278,14 @@ struct EdgedGlyph {
 struct EdgedFace {
   std::uint32_t face_id = 0;
   ImFontBaked* baked = nullptr;
+  bool no_room = false;
   std::vector<EdgedGlyph> glyphs;
 };
 
 // The edges' rectangles, packed once the atlas's glyphs are baked. A rectangle that grows the atlas repacks it, so
 // nothing is drawn or read until every one is in. A face whose edges find no room has none, with one log line: its
-// glyphs stay.
-EdgedFace pack_edges(ImFontAtlas* fonts, ImFont* font, std::uint32_t face_id) {
+// glyphs stay. `again`: the atlas is then baked once more with more room, and nothing is said yet.
+EdgedFace pack_edges(ImFontAtlas* fonts, ImFont* font, std::uint32_t face_id, bool again) {
   EdgedFace edged;
   edged.face_id = face_id;
   edged.baked = font != nullptr ? font->GetFontBaked(font->LegacySize) : nullptr;
@@ -304,8 +307,11 @@ EdgedFace pack_edges(ImFontAtlas* fonts, ImFont* font, std::uint32_t face_id) {
       }
       edged.glyphs.clear();
       edged.baked = nullptr;
-      log_line("the shared atlas has no room for the soft edges of face %u: its mod draws without them (D491)",
-               face_id);
+      edged.no_room = true;
+      if (!again) {
+        log_line("the shared atlas has no room for the soft edges of face %u: its mod draws without them (D491)",
+                 face_id);
+      }
       return edged;
     }
     edged.glyphs.push_back(EdgedGlyph{i, quad, rect});
@@ -552,7 +558,7 @@ constinit std::atomic<std::uint32_t> g_test_limit{0};
 void test_set_limit(std::uint32_t side) noexcept { g_test_limit.store(side, std::memory_order_relaxed); }
 #endif
 
-void bake(ImFontAtlas* fonts, std::uint32_t mod_faces, float menu_scale, float content_scale, bool plain,
+bool bake(ImFontAtlas* fonts, std::uint32_t mod_faces, float menu_scale, float content_scale, bool plain,
           std::uint32_t standing, bool standing_small) {
   grace::abi::Registry& registry = session::registry();  // sealed by the present thread before this runs (D80)
   // A fresh start: an earlier attempt that failed left nothing GraceUI keeps.
@@ -725,13 +731,18 @@ void bake(ImFontAtlas* fonts, std::uint32_t mod_faces, float menu_scale, float c
   // The map's marks (D313) and the mods' faces' soft edges (D491): every rectangle first, since one that grows the
   // atlas moves the others, the marks before the edges where room is short; then what is drawn in them, before the
   // tables.
+  const bool again = sizes > 1;  // what finds no room has it once the smaller letters are left out (D546)
   const std::vector<ImFontAtlasRectId> marks =
-      menu ? pack_map_sprites(fonts, menu_scale) : std::vector<ImFontAtlasRectId>();
+      menu ? pack_map_sprites(fonts, menu_scale, again) : std::vector<ImFontAtlasRectId>();
   std::vector<EdgedFace> edges;
   for (std::uint32_t k = 0; k < mod_count; ++k) {
     if (mod_edged[k]) {
-      edges.push_back(pack_edges(fonts, mod_fonts[k], mod_ids[k]));
+      edges.push_back(pack_edges(fonts, mod_fonts[k], mod_ids[k], again));
     }
+  }
+  if (again && ((menu && marks.empty()) ||
+                std::any_of(edges.begin(), edges.end(), [](const EdgedFace& face) { return face.no_room; }))) {
+    return false;
   }
   const bool sprites = menu && bake_map_sprites(fonts, menu_scale, marks);
   // Marks or edges that did not fit grew the texture, which repacks every glyph into a new one and leaves the atlas
@@ -889,6 +900,7 @@ void bake(ImFontAtlas* fonts, std::uint32_t mod_faces, float menu_scale, float c
   } else if (menu_lack() == MenuLack::room) {
     log_line("the menu cannot open this session: its faces found no room in the atlas (D484)");
   }
+  return true;
 }
 
 std::uint32_t generation() noexcept { return g_generation.load(std::memory_order_acquire); }
@@ -953,7 +965,8 @@ const grace::view::Fonts* menu_fonts(bool plain, int standing) noexcept {
   if (g_generation.load(std::memory_order_acquire) == 0 || g_menu_scale <= 0.0f) {
     return nullptr;
   }
-  if (const auto at = static_cast<std::size_t>(standing); standing >= 0 && at < g_standing_baked) {
+  if (standing >= 0 && g_standing_baked != 0) {  // the large ones at any distance where the smaller were left out (D544)
+    const auto at = static_cast<std::size_t>(standing) < g_standing_baked ? static_cast<std::size_t>(standing) : 0;
     return plain ? &g_standing_plain[at] : &g_standing_fonts[at];
   }
   return plain && g_plain_fonts != nullptr ? g_plain_fonts : g_menu_fonts;

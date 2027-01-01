@@ -33,7 +33,8 @@ All of them are in the game's own units, metres. What GraceUI then does:
   the camera is: smaller further off and larger close by, as the person beside it. 1 is 3.4 mm for one of the panel's
   pixels at 1080 lines, a list of GraceUI's about as high as a person; 0.5 is half of it. Give the player's own size here,
   in every place. It never fills more than nine tenths of the display, and far off it may be too small to read: that is
-  what an object does. While it holds input it slides up or down just so far that all of it is seen.
+  what an object does. While it holds input it slides up or down just so far that all of it is seen; less and less far
+  as the camera comes to look steeply down or up at it, where that helps no more.
 - **Its side.** It stands on the side of the person that the camera sees better, and changes sides through a fade, once
   the other has been clearly better for a second. It never jumps.
 - **How it moves.** It glides, also where the display shows more pictures than the game has frames (frame generation, a
@@ -139,7 +140,8 @@ baked larger as well.
 `press` names what pressing a row does, in up to 24 characters, on a button at the foot (ABI 1.30, cap `list-press`,
 D541): `"press": "Buy"`. A click on a row then only looks at it, as the arrows do. The button, Enter, A, or a second click
 on the same row presses it, and the mod hears `GRACEUI_LIST_ROW` as ever. Give it to goods and to whatever else costs
-something.
+something. Where your next list no longer has the row in focus, as when the last of a good was bought, the button and
+Enter press nothing for half a second: a second press was meant for the row that is gone (D546).
 
 A row with `"press": false` can't be pressed now: the button is greyed while it is looked at, with the row's `why` beside
 it ("Too few runes" in a few words). Unlike `off`, it leaves the row as it looks. An older GraceUI passes both over: a
