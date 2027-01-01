@@ -516,6 +516,30 @@ TEST_CASE("hand_to_menu: the holder's input goes to the menu in one step, its de
   CHECK(capture.request(3, Kind::panel, want_keyboard, kReady, kStart + 50).answer == Answer::refused);
 }
 
+TEST_CASE("a panel with the mouse alone gives way to the menu in one step, told so (D550)") {
+  Capture capture;
+  Claims claims;
+  const Request granted = capture.request(3, Kind::panel, want_mouse, kReady, kStart);
+  REQUIRE(granted.holder.mouse_alone());
+  CHECK(capture.menu_key(kStart + 10) == MenuKey::open_menu);
+  CHECK(capture.notices() == 0);
+  const Capture::Handover handed = capture.hand_to_menu(3, &read_claims, &claims, kStart + 10, Closed::menu_key);
+  CHECK(handed.request.answer == Answer::granted);
+  CHECK(handed.ended == granted.holder);
+  CHECK(handed.why == Closed::menu_key);
+  CHECK(capture.last_close().why == Closed::menu_key);
+  CHECK(capture.closes_by(Kind::panel, Closed::menu_key) == 1);
+  CHECK(capture.holder().kind == Kind::menu);
+  // With the keyboard as well, or as a modal, it is asked twice as ever.
+  for (const Kind kind : {Kind::panel, Kind::modal}) {
+    Capture other;
+    const auto wants = static_cast<std::uint8_t>(kind == Kind::panel ? want_mouse | want_keyboard : want_mouse);
+    REQUIRE(other.request(3, kind, wants, kReady, kStart).answer == Answer::granted);
+    CHECK_FALSE(other.holder().mouse_alone());
+    CHECK(other.menu_key(kStart + 10) == MenuKey::notice);
+  }
+}
+
 TEST_CASE("hand_to_menu: not_now keeps the holder, whatever the reason (D375)") {
   struct Case {
     Claims claims;

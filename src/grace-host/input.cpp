@@ -572,7 +572,8 @@ std::uint64_t page_keys_revision() noexcept { return g_page_keys_revision.load(s
 grace::input::PadChords& chords() noexcept { return g_chords; }
 
 grace::input::Aside chord_aside() noexcept {
-  if (g_capture.holder().holds() || g_capture.withheld(grace::input::want_pad)) {
+  if (const Holder now = g_capture.holder();
+      (now.holds() && !now.mouse_alone()) || g_capture.withheld(grace::input::want_pad)) {
     return grace::input::Aside::holder;
   }
   // Exactly when request_input would answer not_now (D204, proposal 0005 §3), or in the notice-only mode.
@@ -1394,8 +1395,14 @@ grace::input::Request request(std::uint16_t owner, Kind kind, std::uint8_t wants
   return answer;
 }
 
-grace::input::Request hand_to_menu(std::uint16_t owner) noexcept {
-  const grace::input::Capture::Handover handed = g_capture.hand_to_menu(owner, &read_conditions, nullptr, now_ms());
+grace::input::Request request_menu() noexcept {
+  const Holder now = g_capture.holder();
+  return now.mouse_alone() ? hand_to_menu(now.owner, grace::input::Closed::menu_key)
+                           : request(0, Kind::menu, grace::input::want_all, nullptr);
+}
+
+grace::input::Request hand_to_menu(std::uint16_t owner, grace::input::Closed way) noexcept {
+  const grace::input::Capture::Handover handed = g_capture.hand_to_menu(owner, &read_conditions, nullptr, now_ms(), way);
   if (handed.ended.holds()) {
     closed(handed.ended, handed.why);  // its mod hears why, after its other events (D176)
   }

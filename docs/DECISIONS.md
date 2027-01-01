@@ -1599,3 +1599,65 @@ Installed mods page too.
 
 **Follows from.** The owner's words of 2027-01-01 ("I couldn't find the buy button, and could not access sell menu");
 EldenNet's O286 with its note of that day; G56, G57; D530, D541, D542.
+
+## G59
+
+**May GraceUI watch two more functions of Direct3D 12, so that things in front of a screen in the world cover it?** · *Open
+since 2027-01-01 · Nothing of it is built*
+
+**Question.** The owner, on prealpha.25 (by EldenNet's K1495 and K1496): "the floating NPC menu gets rendered over
+everything in sight, this menu needs to be given a place in the 3D world so object can exist in front of it", and "The
+floating NPC menu should not render over everything, it should have a place in 3D world and thing can exist around it."
+To know what stands in front, GraceUI needs the game's depth picture: how far off each point of the display is. It has
+none today (D519).
+
+**What the hooks there are can give: nothing of it.** `ExecuteCommandLists` shows GraceUI each list of the game's drawing
+commands, but a list can't be read, and Direct3D 12 has no call that names the pictures a game has made. EldenNet could
+look for the address of the depth picture in the game's memory; that would not tell in which state the picture is, without
+which using it is undefined, nor when it is gone. Tools that show games with depth effects (ReShade's "generic depth", read
+on 2027-01-01) listen to the making of pictures and views, to the binding and clearing of depth, and to every draw, and on
+Direct3D 12 they always copy the picture in the middle of the frame, because its memory may be something else's by the end.
+
+**Options.**
+
+- **(a) No.** The screen stays over everything.
+- **(b) The player's outline alone.** EldenNet tells with each place where the joints of the player's figure are, and GraceUI
+  leaves that outline free, with a soft edge. No hook, some hundredths of a millisecond, in the next package if the owner
+  likes. It answers the picture the owner sent, the own figure before the merchant. It doesn't answer walls, posts, tables
+  or other people (people could follow in the same way), and it is an outline of a body: a cloak, a wide hat, a shield or a
+  great sword on the back is cut or leaves a gap.
+- **(c) The depth picture.** Two functions more in the list GraceUI publishes (D102): the device's
+  `CreateDepthStencilView`, which tells the depth pictures, their sizes and formats, a few times in a session; and the
+  command list's `ResourceBarrier`, which tells when the game has finished one and what state it is in. At that moment
+  GraceUI copies it, only while a screen stands in sight, and draws the screen with a small drawing program of its own, by
+  the way Dear ImGui provides for it (no patch): each point of the screen shows where the game's picture is further off.
+- **(d) (b) now, and (c) by steps**: first a trial that listens to the two functions, draws nothing with them and writes in
+  the log what the game does with its depth; then, if that says it can be done, the real thing. (b) stays for whoever
+  has no depth picture.
+
+**Recommendation.** (d). Only the depth picture gives what the owner asks for; whether this game's can be had is a fact
+nobody here knows, and the trial finds it out without touching a picture on the display.
+
+**What (c) costs and what can go wrong.**
+
+- `ResourceBarrier` is called some hundreds of times in a frame, from several of the game's threads: a comparison each,
+  some hundredths of a millisecond in all (EST). The copy: 8 MB of video memory at 1080 lines, 15 at 1440, 33 at 2160, and
+  0.05 to 0.2 ms of the GPU's (EST), only while a screen is in sight.
+- **A crash** is the gravest: it is code among the game's own drawing. The same functions are ERSS's and ReShade's to hook,
+  and two hooks on one function have crashed the game before (D457). It would stay off beside them until tried there,
+  and a switch turns it off.
+- **The wrong picture.** A game has several: shadows, mirrors, a figure in a menu. GraceUI takes one as large as the
+  game's picture and believes it only where it agrees with what EldenNet tells of the player and the person: both must be
+  as far off in it as they are. Otherwise the screen is drawn as today, never with a wrong hole.
+- **An upscaler** draws the game smaller, and its depth with it: the edges of what stands in front are coarser, by two or
+  three of the display's pixels. Pictures a frame generator makes in between use the last depth, so an edge lags by half a
+  frame in a quick turn.
+- **What writes no depth** never covers the screen: fog, sparks, the soft ends of hair.
+
+**What GraceUI cannot promise.** That the game's depth is still there when it is wanted, before the trial.
+
+**What each answer changes.** (b) a new ABI field for the outline, and EldenNet gives the joints. (c) two functions in the
+published list, in `hooks.cpp` and in invariant 16; a pipeline of GraceUI's own; the camera's near and far planes, or
+two known distances, in each place.
+
+**Follows from.** D102, D457, D519; EldenNet's O65 (a hook after its spike and the owner's approval).

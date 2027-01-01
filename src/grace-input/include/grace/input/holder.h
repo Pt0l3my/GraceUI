@@ -55,6 +55,11 @@ struct Holder {
 
   constexpr bool holds() const noexcept { return phase != Phase::none; }
   constexpr bool takes(std::uint8_t want) const noexcept { return holds() && (wants & want) != 0; }
+  // A panel with the mouse and nothing else, such as a screen in the world that is only clicked (D550): the keys and the
+  // pad are the game's, so the mods' hotkeys and chords go on, and the menu's key opens the menu over it at once.
+  constexpr bool mouse_alone() const noexcept {
+    return phase == Phase::active && kind == Kind::panel && wants == want_mouse;
+  }
   constexpr bool operator==(const Holder&) const noexcept = default;
 };
 
@@ -80,7 +85,7 @@ using ReadConditions = Conditions (*)(const void* context) noexcept;
 // What a fresh press of the menu key did.
 enum class MenuKey : std::uint8_t {
   nothing = 0,
-  open_menu = 1,    // no holder: the menu opens (D167)
+  open_menu = 1,    // no holder, or one with the mouse alone (D550): the menu opens (D167)
   closed_menu = 2,  // the menu held input: it closed
   notice = 3,       // another holder has input: "‹Mod› has the controls", and the 2 s for the player's exit start
   player_exit = 4,  // the second press within 2 s: the player's exit
@@ -150,7 +155,9 @@ class Capture {
     Holder ended{};
     Closed why = Closed::open_page;  // of `ended`: the claim's own reason where one came during the handover (D378)
   };
-  Handover hand_to_menu(std::uint16_t owner, ReadConditions read, const void* context, std::int64_t now_ms) noexcept;
+  // `way`: why it ends, open_page or, where the player opened the menu over it, menu_key (D550).
+  Handover hand_to_menu(std::uint16_t owner, ReadConditions read, const void* context, std::int64_t now_ms,
+                        Closed way = Closed::open_page) noexcept;
 
   // The one close routine (invariant 7): ends the holder with `why` and answers it, or answers a Holder whose phase is
   // none if nobody held input, another close got there first, or `generation` (when not 0) names an earlier holder.

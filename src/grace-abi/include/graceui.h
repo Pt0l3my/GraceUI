@@ -760,6 +760,12 @@ typedef struct GraceUiTapAnswer {
  * mod is told of the turning by GRACEUI_EVENT_LOOK. Typing goes on. Refused without the mouse. */
 #define GRACEUI_INPUT_LOOK 4u
 
+/* A GRACEUI_HOLDER_PANEL with GRACEUI_WANT_MOUSE and nothing else (since GraceUI 0.2.203, D550) leaves the keys and the pad
+ * as they are without a holder: the mods' hotkeys and pad chords work, and the menu's key opens the menu over it at
+ * once, its mod told GRACEUI_CLOSED_MENU_KEY. Before, every holder silenced them. The mod that holds input may ask again
+ * for another of its panels: the same holder goes there with what that request wants (since GraceUI 0.2.203, for a mod
+ * built with minor 31; before, and for the same panel, its wants stay, and set_input_wants changes them). */
+
 typedef struct GraceUiInputRequest {
   uint32_t size;
   uint32_t kind;      /* GRACEUI_HOLDER_PANEL or GRACEUI_HOLDER_MODAL */
@@ -865,8 +871,9 @@ typedef struct GraceUiPadKeyboard {
  * key, given as GRACEUI_PAD_CHORD(anchor, key). The anchor always reaches the game. A key pressed while the anchor has
  * been held for 150 ms is held back from the game; both held for 0.4 s from the key's press fire the hotkey, the key
  * never reaches the game, and both are hidden from it until each is released. Either released sooner replays the key
- * to the game as one tap. Chords stand aside while any holder has input and whenever request_input would answer
- * not_now (danger, a game menu, loading, not ready): then the key reaches the game at once. The times are estimates
+ * to the game as one tap. Chords stand aside while any holder has input (but one with the mouse alone, D550) and
+ * whenever request_input would answer not_now (danger, a game menu, loading, not ready): then the key reaches the game
+ * at once. The times are estimates
  * (EST) that S4 confirms on a pad. A chord another hotkey has bound registers unbound, as a taken key does; one action
  * may have a key and a chord, each bound on its own, and either fires it. A mod built before ABI 1.3, and any GraceUI
  * before 0.2.14, answers a chord GRACEUI_NOT_YET. */
@@ -969,7 +976,7 @@ typedef struct GraceUiHotkeyDesc {
 
 /* Why a holder ended (GRACEUI_EVENT_INPUT_ENDED's `why`). */
 #define GRACEUI_CLOSED_RELEASED 1u   /* release_input, the holding panel hidden, or its mod gone */
-#define GRACEUI_CLOSED_MENU_KEY 2u
+#define GRACEUI_CLOSED_MENU_KEY 2u   /* the player opened GraceUI's menu over a panel with the mouse alone (D550) */
 #define GRACEUI_CLOSED_DANGER 3u
 #define GRACEUI_CLOSED_LOADING 4u
 #define GRACEUI_CLOSED_FOCUS_LOST 5u

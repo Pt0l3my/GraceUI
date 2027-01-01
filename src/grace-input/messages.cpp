@@ -86,7 +86,7 @@ bool MessageRules::hotkey_key(Key key, bool down, bool repeat, const Holder& hol
     decision.hotkey = id;
     return true;
   };
-  const bool fresh = down && !repeat && !holder.holds();
+  const bool fresh = down && !repeat && (!holder.holds() || holder.mouse_alone());  // (D550)
   if (fresh && fire(modifiers)) {
     return true;
   }

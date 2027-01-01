@@ -4143,3 +4143,17 @@ The owner's wish from prealpha.25's round (your K1495.2, my GR243). Nothing old 
 - The chat box hears no press that the list took. It still hears the moves, so its buttons go dark as now; if it has set the
   pointer's shape to the text beam, set the arrow as the pointer leaves the input row.
 - Goods with `"press"` have their button there as well: a click looks, the button or a second click presses.
+
+**The pointer without the chat box** (your K1496.3, D550). Ask on the floating screen's panel for `GRACEUI_WANT_MOUSE` alone,
+with `GRACEUI_INPUT_EVENTS` and `GRACEUI_INPUT_LOOK`:
+
+- The row under the pointer is lit, a click chooses it, the wheel scrolls, and the foot names no keys.
+- Your hotkeys and chords go on, the keys and the pad are the game's, and F5 opens GraceUI's menu with one press. Your
+  holder then ends with `GRACEUI_CLOSED_MENU_KEY`; ask again once you are no longer refused.
+- Goods on the same panel: `set_input_wants` for all three gives the list its focus and its foot at once, and back to the
+  mouse alone takes them away.
+- The chat box: ask for its panel with all three while you hold the mouse, without letting go first. The same holder goes
+  there with what that request names, and `GRACEUI_INPUT_POINTER_AT` has no part in it, for the pointer is there already.
+  When it closes, ask for the screen's panel with the mouse alone, again without letting go.
+- While the camera can't see the screen for 2 s the holder ends (`GRACEUI_CLOSED_NO_RENDER`), and a request is not now
+  until it can.

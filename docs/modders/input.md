@@ -43,6 +43,27 @@ never from a thread whose frame time matters to the mod.
 While a mod holds input, the menu key shows "‹Mod› has the controls" and opens nothing (§5.1), and hotkeys stand aside
 (D77).
 
+**Asked again.** The mod that holds input may ask once more, for the same panel or another: it is granted, by the same
+holder. For another panel the holder takes what the new request names in `wants` (since GraceUI 0.2.203, for a mod built
+with minor 31 or later; before, the first request's wants stayed). For the same panel its wants stay as they are:
+`set_input_wants` changes those.
+
+### The mouse alone
+
+A panel that asks for `GRACEUI_WANT_MOUSE` and nothing else, as a menu that stands beside somebody while the player walks
+on, leaves everything else as it is without a holder (since GraceUI 0.2.203, D550):
+
+- the keys and the pad are the game's, and the mods' hotkeys and pad chords work;
+- the menu key opens GraceUI's menu over it with the first press, and a page key its page; the mod hears
+  `GRACEUI_EVENT_INPUT_ENDED` with `GRACEUI_CLOSED_MENU_KEY`, and asks again once it is no longer refused;
+- a list on the panel lights the row under the pointer and names no keys at its foot
+  ([The mouse, beside a chat box](world.md#the-mouse-beside-a-chat-box)), and a panel in the world stays where it stands
+  rather than sliding into the picture.
+
+The mouse is the panel's wholly: the game sees no click and no movement of it, so the camera stands still. Ask with
+`GRACEUI_INPUT_LOOK` too, and the player turns it with the right button held ([below](#the-camera-with-the-right-button)). A
+modal with the mouse alone is a holder as any other.
+
 ## The holder's pointer
 
 A holder that takes the mouse is shown GraceUI's pointer, the Grace pointer (D178), moved by the mouse's motion. From
@@ -212,8 +233,8 @@ A mod that gets `GRACEUI_UNBOUND` may keep a fallback of its own (D164).
 modifiers, while no holder has input, is one press, which the mod takes through `poll` on its own thread as
 `GRACEUI_EVENT_HOTKEY`, with `count`, its presses since its last event. The press, its repeats, characters and release
 never reach the game; a key bound with no modifier is never the game's while it is bound, through DirectInput as well.
-A press the game saw begin reaches the game to its release (D155). Hotkeys stand aside while any holder has input or a
-text field has focus (§5.2); a holder that takes the keyboard gets the key as any other (D155). While a list GraceUI
+A press the game saw begin reaches the game to its release (D155). Hotkeys stand aside while any holder has input, but one
+with [the mouse alone](#the-mouse-alone), or a text field has focus (§5.2); a holder that takes the keyboard gets the key as any other (D155). While a list GraceUI
 draws holds the keyboard ([A list GraceUI draws](world.md#a-list-graceui-draws)), its mod's own keys still come to it.
 
 `hello-debug-view` (`examples/hello-debug-view/hello_debug_view.cpp`) registers F11 through `graceui_sys.hpp` and

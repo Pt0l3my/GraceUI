@@ -208,6 +208,7 @@ a holder of yours on another panel has the mouse.
 
 - The row under the pointer is lit, and a click on it comes as `GRACEUI_EVENT_LIST` with the list's `panel_id`, a click on
   a tab and the wheel as in a list that holds input. `press`, `off` and `choose` hold as they do there.
+- A list whose own panel holds the mouse alone ([The mouse alone](input.md#the-mouse-alone)) works in the same way.
 - The keys and the pad stay with the panel that holds input, so the list's foot names none of them and there is no
   `GRACEUI_LIST_BACK`.
 - Where the holder's panel lies over the list, the pointer is the holder's. Of a click the list took its holder hears

@@ -1031,7 +1031,7 @@ GraceUiStatus request_input(GraceUiConsumer consumer, std::uint32_t kind, std::u
   input::buffer_size(width, height);
   const bool stands = standing::stands(index, panel);
   if (stands && !standing::can_be_seen(index, panel, desc.width, desc.height, static_cast<float>(width),
-                                       static_cast<float>(height))) {
+                                       static_cast<float>(height), wants != GRACEUI_WANT_MOUSE)) {
     out.answer = GRACEUI_INPUT_NOT_NOW;
     out.why = GRACEUI_NOT_NOW_NOT_READY;  // nor one that stands where the camera can't see it (D519)
     return GRACEUI_OK;
@@ -1051,8 +1051,14 @@ GraceUiStatus request_input(GraceUiConsumer consumer, std::uint32_t kind, std::u
                      static_cast<std::uint8_t>(wants), start ? &at : nullptr);
   out.answer = static_cast<std::uint32_t>(answer.answer);
   switch (answer.answer) {
-    case grace::input::Answer::granted:
+    case grace::input::Answer::granted: {
+      // Asked again by the mod that holds it, for another of its panels: what this request names goes with it. For the
+      // same panel its wants stay as they are, set_input_wants' to change (D550).
+      const std::uint64_t before = session::panel_of_holder(answer.holder.generation);
       session::set_input_panel(answer.holder.generation, panel);
+      if (before != 0 && before != panel && answer.holder.wants != wants && info.abi_minor >= 31) {
+        input::set_wants(static_cast<std::uint16_t>(owner), static_cast<std::uint8_t>(wants));
+      }
       input::let_look(answer.holder.generation, look);
       try {
         lists::superseded(answer.holder.generation);
@@ -1077,10 +1083,9 @@ GraceUiStatus request_input(GraceUiConsumer consumer, std::uint32_t kind, std::u
         out.answer = GRACEUI_INPUT_NOT_NOW;
         out.why = GRACEUI_NOT_NOW_NOT_READY;
       }
-      if (lists::any_pointed()) {
-        hooks::wake();  // the list beside it has the pointer from now (D549)
-      }
+      hooks::wake();  // the list beside it has the pointer from now (D549), or its own the mouse alone (D550)
       break;
+    }
     case grace::input::Answer::refused: {
       out.holder_kind = static_cast<std::uint32_t>(answer.holder.kind);
       char id[GRACEUI_ID_MAX + 1];

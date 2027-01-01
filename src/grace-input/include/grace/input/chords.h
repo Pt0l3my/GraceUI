@@ -6,7 +6,7 @@
 // game's reads and kChordTapMs, then released, the packet number changing at each step so that the game reads both.
 // A key the tap leaves held stays hidden until it is released, so that the game sees one press.
 //
-// Chords stand aside (D204): while a holder has input the holder gets the pad, and a chord resolving then is dropped
+// Chords stand aside (D204): while a holder has input, one with the mouse alone excepted (D550), it gets the pad, and a chord resolving then is dropped
 // with no tap (the game sees the pad at rest anyway); while a request for input would be answered not_now, or in the
 // notice-only mode, a chord neither starts nor holds anything back, and one resolving then fails at once, with its tap.
 //

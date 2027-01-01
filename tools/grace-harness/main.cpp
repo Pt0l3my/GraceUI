@@ -19254,6 +19254,112 @@ void run_pointer_list(const std::wstring& dll) {
         "on the display: %s; as the holder itself (held %u): %s; beside the box again: %s; taken back: %s", flat.c_str(),
         its_own, as_holder.c_str(), back_again.c_str(), without_it.c_str());
   table->release_input(mod.me);
+  wait(60);
+  heard();
+
+  // 8. The list holds the mouse and nothing else (D550): clicked as ever, with no keys at its foot, while the player walks
+  // on and the mod's own hotkey works. The chat box opened from it has the keyboard, and closed, the list has the mouse.
+  in_world = true;
+  GraceUiHotkeyDesc hotkey{};
+  hotkey.size = sizeof hotkey;
+  hotkey.action = "chat";
+  hotkey.action_length = 4;
+  hotkey.name = "Chat";
+  hotkey.name_length = 4;
+  hotkey.key = 'K';
+  std::uint32_t chat = 0;
+  const GraceUiStatus bound = table->register_hotkey(mod.me, &hotkey, &chat);
+  wait(600);
+  const float unheld_high = grace.standing(stall).height;
+  const auto pressed_times = [&] {
+    std::uint32_t times = 0;
+    for (int i = 0; i < 64; ++i) {
+      GraceUiEvent event{};
+      event.size = sizeof event;
+      if (table->poll(mod.me, &event) != GRACEUI_OK || event.kind == GRACEUI_EVENT_NONE) {
+        break;
+      }
+      times += event.kind == GRACEUI_EVENT_HOTKEY && event.hotkey_id == chat ? event.count : 0;
+    }
+    return times;
+  };
+  request.panel = stall;
+  request.wants = GRACEUI_WANT_MOUSE;
+  const bool mouse_held = hold();
+  wait(150);
+  move_to("ferry");
+  const GraceUiTestStanding alone = grace.standing(stall);
+  save_shot(game.read_back(game.frame(kInputColour, PresentWith::present)), "pointer-list-alone.bmp");
+  const std::string by_mouse = click("mill");
+  g_seen = Seen{};
+  press(window, 'W', 0x11);
+  press(window, 'K', 0x25);
+  wait(80);
+  const int walked = g_seen.key_down['W'];
+  const int not_the_games = g_seen.key_down['K'] + g_seen.mouse;
+  const std::uint32_t called = pressed_times();
+  check(bound == GRACEUI_OK && mouse_held && alone.held == 2 && std::string(alone.focused) == "ferry" &&
+            alone.height == unheld_high && by_mouse == "row mill" && walked == 1 && not_the_games == 0 && called == 1,
+        "pointer list: the mouse alone",
+        "held %u, \"%s\" lit, %.0f high as before (%.0f); a click: %s; the game gets W (%d) and no click or hotkey (%d); the "
+        "mod's hotkey pressed %u time",
+        alone.held, alone.focused, alone.height, unheld_high, by_mouse.c_str(), walked, not_the_games, called);
+
+  table->set_pointer_list(mod.me, stall);
+  request.panel = box;
+  request.wants = GRACEUI_WANT_KEYBOARD | GRACEUI_WANT_MOUSE | GRACEUI_WANT_PAD;
+  const bool chatting = hold();
+  wait(100);
+  heard();
+  g_seen = Seen{};
+  press(window, 'W', 0x11);
+  wait(80);
+  const std::string chat_heard = heard();
+  const int kept = g_seen.key_down['W'];
+  const std::string beside_chat = click("ferry");
+  request.panel = stall;
+  request.wants = GRACEUI_WANT_MOUSE;
+  const bool back_to = hold();
+  wait(100);
+  g_seen = Seen{};
+  press(window, 'W', 0x11);
+  wait(80);
+  const int walks_on = g_seen.key_down['W'];
+  const std::string clicked_on = click("mill");
+  table->set_input_wants(mod.me, GRACEUI_WANT_KEYBOARD | GRACEUI_WANT_MOUSE | GRACEUI_WANT_PAD);
+  wait(150);
+  const GraceUiTestStanding with_keys = grace.standing(stall);
+  table->set_input_wants(mod.me, GRACEUI_WANT_MOUSE);
+  wait(150);
+  const GraceUiTestStanding without_keys = grace.standing(stall);
+  check(chatting && chat_heard == "key 87" && kept == 0 && beside_chat == "row ferry" && back_to && walks_on == 1 &&
+            clicked_on == "row mill" && with_keys.held == 1 && with_keys.focused[0] != '\0' &&
+            with_keys.height > unheld_high && without_keys.held == 2 && without_keys.height == unheld_high,
+        "pointer list: from the mouse alone to the chat box and back",
+        "the chat box hears %s, the game %d; a click beside it: %s; back: the game gets W (%d), a click: %s; given the keys "
+        "too: held %u, \"%s\" in focus, %.0f high; taken: held %u, %.0f high",
+        chat_heard.c_str(), kept, beside_chat.c_str(), walks_on, clicked_on.c_str(), with_keys.held, with_keys.focused,
+        with_keys.height, without_keys.held, without_keys.height);
+
+  // 9. The menu's key opens the menu over it at once, and the mod is told that its input ended.
+  heard();
+  press(window, VK_F5, 0x3F);
+  wait(400);
+  const GraceUiTestInput menu_up = grace.input();
+  const std::string ended_by = heard();
+  GraceUiInputAnswer refused_now{};
+  refused_now.size = sizeof refused_now;
+  table->request_input(mod.me, &request, &refused_now);
+  press(window, VK_F5, 0x3F);
+  wait(300);
+  const bool again_after = hold();
+  check(menu_up.holder_kind == GRACEUI_TEST_KIND_MENU && ended_by == "ended" && refused_now.answer == GRACEUI_INPUT_REFUSED &&
+            again_after && !grace.logged("has the controls"),
+        "pointer list: the menu's key under it",
+        "one press: the holder's kind %u (%u the menu's), the mod heard %s, asking then %s; the menu closed, asked again: %s",
+        menu_up.holder_kind, GRACEUI_TEST_KIND_MENU, ended_by.c_str(), answer_name(refused_now.answer),
+        again_after ? "granted" : "NOT GRANTED");
+  table->release_input(mod.me);
 }
 
 void run_answers(const std::wstring& dll) {

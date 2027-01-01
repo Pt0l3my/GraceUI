@@ -262,6 +262,12 @@ void clear_input(Own& o) {
   o.pad = Pad{};
 }
 
+// Whether a list's own holder has keys or a pad to walk it with; with the mouse alone it is pointed at, as beside another
+// panel's holder (D550).
+bool walks(const grace::input::Holder& holder) noexcept {
+  return holder.takes(grace::input::want_keyboard) || holder.takes(grace::input::want_pad);
+}
+
 // `shown` as `held` has it, its holder's input about to reach it: the first of it may come in the very look that finds
 // the holder granted, before the lists are gone through, and a view that isn't held would drop it.
 void hold(Shown& shown) noexcept {
@@ -385,7 +391,13 @@ void pointer_at(Own& o, const Held& held, const grace::input::Mail& mail) {
 
 void pointer_to(Own& o, const Held& held, const grace::input::Mail& mail) {
   if (Shown& shown = o.shown[held.index]; shown.panel == held.panel) {
-    hold(shown);
+    if (walks(input::capture().holder())) {
+      hold(shown);
+    } else if (!shown.view.pointed()) {
+      shown.view.set_held(false);
+      shown.view.set_pointed(true);
+    }
+    o.resting = Resting{held.panel, mail.x, mail.y};
     pointer_at(o, held, mail);
   }
 }
@@ -628,7 +640,12 @@ void serve_all() {
   const bool changed = !(look == o.look);
   o.look = look;
   std::uint32_t pointed_at = 0;
-  const std::uint64_t pointed = beside(input::capture().holder(), pointed_at);
+  const grace::input::Holder now = input::capture().holder();
+  std::uint64_t pointed = beside(now, pointed_at);
+  const bool walked = holder != nullptr && walks(now);
+  if (pointed == 0 && holder != nullptr && !walked && holder->generation == now.generation) {
+    pointed = holder->panel;  // its own holder, with the mouse alone (D550)
+  }
   if (pointed == 0) {
     o.resting = Resting{};
   }
@@ -637,7 +654,7 @@ void serve_all() {
     if (shown.panel == 0) {
       continue;
     }
-    const bool held = holder != nullptr && holder->index == i && holder->panel == shown.panel;
+    const bool held = walked && holder->index == i && holder->panel == shown.panel;
     if (held != shown.view.held()) {
       shown.view.set_held(held);
       shown.dirty = true;

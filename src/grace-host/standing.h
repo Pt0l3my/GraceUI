@@ -27,9 +27,10 @@ bool stands(std::uint32_t index, std::uint64_t panel) noexcept;
 // (D544). A list of GraceUI's own hears of another by hooks::wake.
 int letters(std::uint32_t index, std::uint64_t panel) noexcept;
 // Whether it could be seen now, `width` by `height`, on a display of this size: its place is not stale, the person is
-// before the camera, and the camera sees its face (request_input: a view that can't be seen holds no input).
+// before the camera, and the camera sees its face (request_input: a view that can't be seen holds no input). `kept_in`:
+// as it slides into the picture once it is in use (D539).
 bool can_be_seen(std::uint32_t index, std::uint64_t panel, float width, float height, float display_width,
-                 float display_height) noexcept;
+                 float display_height, bool kept_in) noexcept;
 // The panel's own point under one of the display's pixels, as it was last drawn; -1, -1 with false where it was not, or
 // where the display's point lies past the screen's plane.
 bool to_panel(std::uint32_t index, std::uint64_t panel, float display_x, float display_y, float& x, float& y) noexcept;

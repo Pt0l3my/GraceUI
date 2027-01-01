@@ -109,8 +109,9 @@ Request Capture::request(std::uint16_t owner, Kind kind, std::uint8_t wants, Rea
 }
 
 Capture::Handover Capture::hand_to_menu(std::uint16_t owner, ReadConditions read, const void* context,
-                                        std::int64_t now_ms) noexcept {
+                                        std::int64_t now_ms, Closed way) noexcept {
   Handover out;
+  out.why = way;
   std::uint64_t word = state_.load(std::memory_order_acquire);
   for (;;) {
     const Holder current = unpack(word);
@@ -136,10 +137,10 @@ Capture::Handover Capture::hand_to_menu(std::uint16_t owner, ReadConditions read
     // The close routine's part, as close() does it, the holder closing meanwhile so that no request comes between;
     // then the menu takes over in one store, never through a holder-less word.
     closed_at_.store(now_ms, std::memory_order_relaxed);
-    last_close_.store(pack_close(current, Closed::open_page), std::memory_order_relaxed);
+    last_close_.store(pack_close(current, way), std::memory_order_relaxed);
     const auto kind = static_cast<std::size_t>(current.kind);
     if (kind < kKinds) {
-      closes_by_[kind][static_cast<std::size_t>(Closed::open_page)].fetch_add(1, std::memory_order_relaxed);
+      closes_by_[kind][static_cast<std::size_t>(way)].fetch_add(1, std::memory_order_relaxed);
     }
     count_release(current.wants, now_ms);
     closes_.fetch_add(1, std::memory_order_release);
@@ -272,6 +273,9 @@ MenuKey Capture::menu_key(std::int64_t now_ms) noexcept {
   }
   if (current.kind == Kind::menu) {
     return close(Closed::menu_key, now_ms, current.generation).holds() ? MenuKey::closed_menu : MenuKey::nothing;
+  }
+  if (current.mouse_alone()) {
+    return MenuKey::open_menu;  // it gives way as the menu takes the input (hand_to_menu, D550)
   }
   if (notice_generation_.load(std::memory_order_relaxed) == current.generation &&
       now_ms - notice_at_.load(std::memory_order_relaxed) <= kExitPressWindowMs) {

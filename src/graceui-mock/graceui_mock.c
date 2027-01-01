@@ -1355,6 +1355,9 @@ static GraceUiStatus mock_request_input(GraceUiConsumer consumer, const GraceUiI
         out.why = GRACEUI_NOT_NOW_NOT_READY; /* a hidden view cannot be shown holding input */
       } else if (g.holder == consumer) {
         out.answer = GRACEUI_INPUT_GRANTED; /* asked again: it still holds it, for the panel it names now */
+        if (g.holder_panel != request->panel && g.minor >= 31 && mod->abi_minor >= 31) {
+          g.holder_wants = request->wants; /* another panel, with what this request names (D550) */
+        }
         g.holder_panel = request->panel;
         g.holder_events = g.holder_events || (flags & GRACEUI_INPUT_EVENTS) != 0;
         g.may_look = (flags & GRACEUI_INPUT_LOOK) != 0;

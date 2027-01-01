@@ -1680,11 +1680,12 @@ TEST_CASE("the list the mouse reaches while another panel holds input (ABI 1.31,
   const GraceUiConsumer me = connect("a-mod").answer.consumer;
   const std::uint64_t list = make_panel(me);
   const std::uint64_t box = make_panel(me);
+  const std::uint64_t other = make_panel(me);
   CHECK(api->set_pointer_list(me, list) == GRACEUI_REFUSED);  // it has no list yet
   const std::string_view asked = R"({"title":"Tinker","rows":[{"id":"mill","label":"By the mill"}]})";
   REQUIRE(api->set_panel_list(me, list, asked.data(), asked.size()) == GRACEUI_OK);
   CHECK(api->set_pointer_list(me, list) == GRACEUI_OK);
-  CHECK(api->set_pointer_list(me, box + 1) == GRACEUI_REFUSED);
+  CHECK(api->set_pointer_list(me, other) == GRACEUI_REFUSED);
   REQUIRE(api->show_panel(me, list) == GRACEUI_OK);
   REQUIRE(api->show_panel(me, box) == GRACEUI_OK);
   CHECK(graceui_mock_choose(list, GRACEUI_LIST_ROW, "mill") == 0);  // nothing of the mod's holds input
@@ -1699,6 +1700,13 @@ TEST_CASE("the list the mouse reaches while another panel holds input (ABI 1.31,
   CHECK(row.frame == "mill");
   CHECK(api->set_pointer_list(me, 0) == GRACEUI_OK);
   CHECK(graceui_mock_choose(list, GRACEUI_LIST_ROW, "mill") == 0);
+  // Asked again for another panel, what the request names goes with it; for the same one, its wants stay (D550).
+  CHECK(api->set_pointer_list(me, list) == GRACEUI_OK);
+  REQUIRE(request_input(me, box, GRACEUI_INPUT_EVENTS).answer == GRACEUI_INPUT_GRANTED);
+  CHECK(graceui_mock_choose(list, GRACEUI_LIST_ROW, "mill") == 1);  // the mouse is still its
+  REQUIRE(api->show_panel(me, other) == GRACEUI_OK);
+  REQUIRE(request_input(me, other, GRACEUI_INPUT_EVENTS).answer == GRACEUI_INPUT_GRANTED);
+  CHECK(graceui_mock_choose(list, GRACEUI_LIST_ROW, "mill") == 0);  // the keyboard alone, as it asked
   graceui_mock_reset();
   graceui_mock_set_minor(30);
   CHECK_FALSE(GRACEUI_API1_COVERS(graceui_mock_api(), set_pointer_list));
