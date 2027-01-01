@@ -19439,6 +19439,39 @@ void run_pointer_list(const std::wstring& dll) {
         "lit then", its_light.focused, on_other.c_str(), on_named.c_str(), now_dark.focused);
   table->hide_panel(mod.me, other_list);
 
+  // ... and where the pointer stands as its holder begins is lit and clicked before it moves: it starts on a row, asked
+  // for there (D374), and the row stays dark once the chat box has the input, until the mouse moves.
+  table->release_input(mod.me);
+  wait(60);
+  float start[6] = {};
+  grace.get_list_box(stall, "ferry", start);
+  const GraceUiTestStanding stands_at = grace.standing(stall);
+  request.panel = stall;
+  request.wants = GRACEUI_WANT_MOUSE;
+  request.flags |= GRACEUI_INPUT_POINTER_AT;
+  request.pointer_x = start[0] + start[2] / 2;
+  request.pointer_y = start[1] + start[3] / 2;
+  const bool started = hold();
+  request.flags &= ~static_cast<std::uint32_t>(GRACEUI_INPUT_POINTER_AT);
+  wait(150);
+  heard();
+  const GraceUiTestStanding at_start = grace.standing(stall);
+  button(true);
+  button(false);
+  wait(80);
+  const std::string first_click = heard();
+  request.panel = box;
+  request.wants = GRACEUI_WANT_KEYBOARD | GRACEUI_WANT_MOUSE | GRACEUI_WANT_PAD;
+  hold();
+  table->set_panel_list(mod.me, stall, kWhichWay, sizeof kWhichWay - 1);
+  wait(150);
+  const GraceUiTestStanding handed_on = grace.standing(stall);
+  heard();
+  check(started && stands_at.visible == 1 && std::string(at_start.focused) == "ferry" && first_click == "row ferry" &&
+            handed_on.focused[0] == '\0' && handed_on.held == 2,
+        "pointer list: before the pointer moves", "begun on a row: \"%s\" lit; a click at once: %s; the chat box asks: \"%s\" lit",
+        at_start.focused, first_click.c_str(), handed_on.focused);
+
   // 12. All of it in a game that gives the mouse's own motion, as raw input does, which moves the pointer in the frame and
   // not by the window's messages (D232): this game's way.
   game.read_raw_mouse(true);

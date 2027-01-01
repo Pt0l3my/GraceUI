@@ -276,11 +276,13 @@ MenuKey Capture::menu_key(std::int64_t now_ms) noexcept {
     return close(Closed::menu_key, now_ms, current.generation).holds() ? MenuKey::closed_menu : MenuKey::nothing;
   }
   if (notice_generation_.load(std::memory_order_relaxed) == current.generation &&
+      (notice_told_.load(std::memory_order_relaxed) || current.mouse_alone()) &&
       now_ms - notice_at_.load(std::memory_order_relaxed) <= kExitPressWindowMs) {
     return close(Closed::player, now_ms, current.generation).holds() ? MenuKey::player_exit : MenuKey::nothing;
   }
   notice_at_.store(now_ms, std::memory_order_relaxed);
   notice_generation_.store(current.generation, std::memory_order_relaxed);
+  notice_told_.store(!current.mouse_alone(), std::memory_order_relaxed);
   if (current.mouse_alone()) {
     // It gives way as the menu takes the input (hand_to_menu, D550). Where the menu can't open, it holds on, and the
     // second press is the player's way out of it as of any holder.

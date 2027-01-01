@@ -549,6 +549,15 @@ TEST_CASE("a panel with the mouse alone gives way to the menu in one step, told 
     CHECK_FALSE(kept.ended.holds());
     CHECK(typing.holder().owner == 3);
   }
+  // ... nor is the press that asked for the menu the first of the two that end what has the keyboard by now.
+  {
+    Capture typing;
+    REQUIRE(typing.request(3, Kind::panel, want_mouse, kReady, kStart).answer == Answer::granted);
+    CHECK(typing.menu_key(kStart + 10) == MenuKey::open_menu);
+    REQUIRE(typing.set_wants(3, want_all, kStart + 20).holds());
+    CHECK(typing.menu_key(kStart + 500) == MenuKey::notice);
+    CHECK(typing.menu_key(kStart + 900) == MenuKey::player_exit);
+  }
   // With the keyboard as well, or as a modal, it is asked twice as ever.
   for (const Kind kind : {Kind::panel, Kind::modal}) {
     Capture other;

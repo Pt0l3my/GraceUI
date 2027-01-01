@@ -121,6 +121,7 @@ struct Shown {
   std::uint32_t layouts = 0;
   // Where the pointer last was, in the back buffer's pixels, on a list that has it alone (D549, D550).
   bool rests = false;
+  bool own = false;  // as its own panel's, and not beside another's
   float rest_x = 0;
   float rest_y = 0;
 };
@@ -600,7 +601,7 @@ bool lies_in(std::uint32_t index, std::uint64_t panel, float x, float y, bool un
     return false;
   }
   if (!session::panels().view(index, view)) {
-    return unread && session::panels().alive(index, panel);
+    return unread;  // nothing asked under the panels' lock here, which could wait
   }
   if (view.id != panel || !view.visible) {
     return false;
@@ -668,6 +669,12 @@ void serve_all() {
       shown.dirty = true;
     }
     const bool alone = !held && (pointed == shown.panel || own_pointed == shown.panel);
+    if (const bool own = alone && own_pointed == shown.panel; own != shown.own) {
+      shown.own = own;
+      shown.rests = false;  // told by another road from now on: dark until the pointer moves again
+      shown.view.pointer(Pointer{Pointer::Kind::leave});
+      shown.dirty = true;
+    }
     shown.rests = shown.rests && alone;
     if (alone != shown.view.pointed()) {
       shown.view.set_pointed(alone);
@@ -801,6 +808,7 @@ bool pointer_took(const grace::input::Mail& mail) noexcept {
   if (mail.button_event != 0) {
     if (left && !over) {
       g_holder_press.store(mail.generation, std::memory_order_relaxed);
+      g_list_press.store(0, std::memory_order_relaxed);  // whose release never came
     }
     if (!left || !over) {
       return false;
@@ -816,7 +824,7 @@ bool pointer_took(const grace::input::Mail& mail) noexcept {
     return over;
   }
   // A move: the holder hears each, so that what of its own was under the pointer goes dark.
-  const bool was = g_pointed_over.exchange(over, std::memory_order_relaxed);
+  const bool was = g_pointed_over.exchange(over || its, std::memory_order_relaxed);  // a drag's end beside it is told too
   if (panel != 0 && (over || was || its)) {
     send(!over && !its);
   }

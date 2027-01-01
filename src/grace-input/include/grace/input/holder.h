@@ -289,6 +289,7 @@ class Capture {
   std::atomic<std::int64_t> escape_since_[2]{};  // per Source: when Escape went down, 0 while it is up
   std::atomic<std::int64_t> notice_at_{0};
   std::atomic<std::uint32_t> notice_generation_{0};
+  std::atomic<bool> notice_told_{false};  // a word about who has the controls, and not the menu asked for over the mouse alone
   std::atomic<std::uint32_t> notices_{0};
 };
 

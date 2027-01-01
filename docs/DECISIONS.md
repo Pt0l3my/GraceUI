@@ -1643,7 +1643,10 @@ Direct3D 12 they always copy the picture in the middle of the frame, because its
   the picture it is drawing into, so the two functions of (c) and at least one more. Either way the letters go through
   all the game does to its picture afterwards: its smoothing over time, which blurs fine letters, its fog, light and
   colours, and an upscaler's enlarging. (c) gives the same covering with the screen drawn last, so that its words stay
-  crisp.
+  crisp. **Ruled out by the owner the same day: "okay let's not write into the game, then what else can we do?"**
+- **(f) Out of the way.** GraceUI chooses the side of the person, and a little more or less height, where the player's figure
+  covers least of the screen. No hook and no cut; but with the camera behind the player there is often no such place, and
+  walls are not seen. It goes well with (b), as what it does first.
 
 **Recommendation.** (d). Only the depth picture gives what the owner asks for; whether this game's can be had is a fact
 nobody here knows, and the trial finds it out without touching a picture on the display.

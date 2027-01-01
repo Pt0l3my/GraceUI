@@ -1807,13 +1807,22 @@ void before_imgui_frame(std::uint32_t width, std::uint32_t height) noexcept {
       g_pointer_client.store(packed(cursor.x, cursor.y), std::memory_order_relaxed);
       io.AddMousePosEvent(scaled(cursor.x, width, g_client_width.load(std::memory_order_relaxed)),
                           scaled(cursor.y, height, g_client_height.load(std::memory_order_relaxed)));
+      HolderEvent at;
+      at.type = HolderEvent::Type::mouse_move;
+      at.a = cursor.x;
+      at.b = cursor.y;
+      at.generation = holder.generation;
       if (menu_holds(holder)) {
-        HolderEvent at;
-        at.type = HolderEvent::Type::mouse_move;
-        at.a = cursor.x;
-        at.b = cursor.y;
-        at.generation = holder.generation;
         to_menu(at, width, height);
+      } else {
+        // A click before any move is where the pointer is drawn. A panel with the mouse alone is told of it as of a move,
+        // so that what lies under it is lit at once (D550); others hear of the first move, as ever.
+        const grace::input::Mail told = mail_of(at);
+        (void)beside_took(at);
+        if (grace::input::HolderMail* mail = g_mail.load(std::memory_order_acquire);
+            holder.mouse_alone() && mail != nullptr && mail->active(holder.generation)) {
+          mail->post(told);
+        }
       }
     }
   }
