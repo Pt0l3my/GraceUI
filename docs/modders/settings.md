@@ -28,6 +28,7 @@ In `space.toml` each setting is a `[[setting]]` table.
 | `sensitive` | It is set or reset from this PC alone, never from a paired device (1.8) |
 | `with` | A number's or a picker's: `{key, label}`, the setting on whose row it stands, and its own words there, at most 24 characters, such as "Every" (1.35, D425; a picker's 1.37, D444; below) |
 | `example` | A text setting's that is no picker: one line of 1 to 60 characters, faint while its field is empty, never its value and never sent (1.38, D448) |
+| `preview` | A number's whose value is a size: a small picture under its slider, which grows and shrinks with it (1.45, D543). `beside` is a person with a screen next to them, `box` the display with a box at its foot. What it shows is the value as a share of the default, which stays as a faint edge; so the default and `min` are above 0, 100 in % as a rule |
 
 **A number on its switch's row** (1.35, D425). Where one switch turns a thing on and a number says how often, or how much,
 give the number `with`. The two are one row then: the switch's label and the switch, and at the right the number under

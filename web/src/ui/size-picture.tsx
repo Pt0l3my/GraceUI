@@ -3,25 +3,7 @@
 // box at its foot, as large as the value says, and the default's size in a faint edge. It says nothing the slider's own
 // value doesn't, so it is hidden from a screen reader.
 import type { SettingPreview } from "../protocol.ts";
-
-const GROUND = 106;
-const PERSON = 40;
-const WIDE = 176;
-const HIGH = 99;
-
-interface Box { x: number; y: number; w: number; h: number }
-
-/** Where the screen or the box lies at `share` of its default's size. */
-export function sizeBox(what: SettingPreview, share: number): Box {
-  if (what === "beside") {
-    const side = 40 * share;
-    const middle = Math.max(PERSON * 0.83, side / 2 + 4);
-    return { x: 52, y: GROUND - middle - side / 2, w: side, h: side };
-  }
-  const w = Math.min(WIDE - 8, 72 * share);
-  const h = Math.min(HIGH - 8, 22 * share);
-  return { x: 4 + (WIDE - w) / 2, y: 6 + HIGH - 5 - h, w, h };
-}
+import { type Box, GROUND, HIGH, PERSON, WIDE, sizeBox } from "../model/size-box.ts";
 
 function Panel({ at, rows }: { at: Box; rows: number }) {
   const inset = Math.max(1, at.w * 0.1);

@@ -13624,6 +13624,7 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
                 segment_count, shortcut ? Rect{} : value_rect);
             if (focused_row) {
               c.focused(control);
+              focus_foot = pictured ? row.bottom() - control.bottom() : 0;  // its picture comes into sight with it
             }
             if (leads) {
               lead_h = row.h;  // the next stands beside it

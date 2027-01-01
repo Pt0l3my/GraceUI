@@ -85,6 +85,33 @@ float slide(const WorldScreen& s, const Vec3& middle, const Vec3& half_across, c
   return std::clamp(by, -kWorldSlideMost, kWorldSlideMost);
 }
 
+// How much of the display the screen about `s.middle` takes, as a share of the most it may, by its four corners as they
+// are seen: over 1, it is too large. One with a corner behind the camera is much too large.
+float filled(const WorldScreen& s, const Stance& at, const Vec3& half_across, const Vec3& half_up, float most_wide,
+             float most_high) noexcept {
+  const WorldPlace& p = s.seen;
+  float left = 1.0e9f;
+  float top = 1.0e9f;
+  float right = -1.0e9f;
+  float bottom = -1.0e9f;
+  for (const float side : {-1.0f, 1.0f}) {
+    for (const float end : {-1.0f, 1.0f}) {
+      const Vec3 from = at.middle + half_across * side + half_up * end - p.camera;
+      const float depth = dot(from, p.forward);
+      if (depth < kNearest) {
+        return 2;
+      }
+      const float x = dot(from, p.right) * s.lens / depth;
+      const float y = dot(from, p.up) * s.lens / depth;
+      left = std::min(left, x);
+      right = std::max(right, x);
+      top = std::min(top, y);
+      bottom = std::max(bottom, y);
+    }
+  }
+  return std::max((right - left) / most_wide, (bottom - top) / most_high);
+}
+
 GraceUiDrawVert between(const GraceUiDrawVert& a, const GraceUiDrawVert& b, float t) noexcept {
   GraceUiDrawVert v{};
   v.x = a.x + (b.x - a.x) * t;
@@ -186,14 +213,14 @@ WorldScreen stand(const WorldPlace& place, float width, float height, float disp
   // One of the panel's pixels is one of the display's at the person's distance; or it is so much of the world, the
   // panel's pixels being as many more as the display has lines, until it would fill the picture.
   const float one = away / screen.lens;
-  const float metres =
+  float metres =
       place.object_size > 0
           ? std::min({place.object_size * kWorldPixel * kLines / display_height, one * kWorldMostOfDisplay * picture / height,
                       one * kWorldMostOfDisplay * display_width / width})
           : std::min(one, kWorldTallest / height);
-  const float wide = width * metres;
-  const float tall = height * metres;
-  const float high = std::max(head, tall / 2 + kWorldGround);
+  float wide = width * metres;
+  float tall = height * metres;
+  float high = std::max(head, tall / 2 + kWorldGround);
   const Vec3 to_faces = level(place.faces - place.beside, place.world_up,
                               level(place.camera - place.beside, place.world_up, place.right));
   const Stance sides[2] = {stance(place, to_faces, 1, wide, high), stance(place, to_faces, -1, wide, high)};
@@ -229,12 +256,27 @@ WorldScreen stand(const WorldPlace& place, float width, float height, float disp
     state.shown = std::min(1.0f, state.shown + step);
   }
   Stance now = sides[state.side > 0 ? 0 : 1];
-  screen.angle = now.angle;
-  screen.alpha = state.shown * faded(now.angle);
   // Its right, as whoever stands before it and looks at it has it. The camera's own three say which way round this
   // world's axes go.
   const float hand = dot(cross(place.up, place.forward), place.right) < 0 ? -1.0f : 1.0f;
-  const Vec3 across = cross(place.world_up, now.face) * -hand;
+  Vec3 across = cross(place.world_up, now.face) * -hand;
+  // The screen turned towards the character has one end nearer to the camera than the person is: smaller still, until it
+  // is within its most as it is seen. Each step takes what is too much; few are ever needed.
+  for (int i = 0; place.object_size > 0 && i < 8; ++i) {
+    const float much = filled(screen, now, across * (wide / 2), place.world_up * (tall / 2),
+                              kWorldMostOfDisplay * display_width, kWorldMostOfDisplay * picture);
+    if (much <= 1.001f) {
+      break;
+    }
+    metres /= much;
+    wide = width * metres;
+    tall = height * metres;
+    high = std::max(head, tall / 2 + kWorldGround);
+    now = stance(place, to_faces, state.side > 0 ? 1 : -1, wide, high);
+    across = cross(place.world_up, now.face) * -hand;
+  }
+  screen.angle = now.angle;
+  screen.alpha = state.shown * faded(now.angle);
   state.kept_in = std::clamp(state.kept_in + (in_use ? step : -step), 0.0f, 1.0f);
   if (place.object_size > 0 && state.kept_in > 0) {
     const float margin = (display_height - picture) / 2 + kWorldMargin * picture;

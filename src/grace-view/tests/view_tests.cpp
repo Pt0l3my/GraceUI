@@ -7113,15 +7113,15 @@ TEST_CASE("what stands beside what (protocol 1.35): a number on its switch's row
   CHECK(item_with(list, "Between two fog bells") != nullptr);
   CHECK(said("Every") == 0);
 
-  // The two sides: the wall over the tide at the left, what was said at the right, and Related under both.
+  // The two sides: the wall over the tide at the left, what was said at the right, and the sizes under both.
   lay(1920);
   const Rect wall = row("section:roster");
   const Rect tide = row("section:tide");
   const Rect talk = row("section:talk");
   CHECK((talk.y == wall.y && talk.x > wall.right()));
   CHECK((tide.x == wall.x && tide.y > wall.y));
-  CHECK(row("related:demo.keepers").y > std::max(item_with(list, "Second bell.")->rect.bottom(), tide.bottom()));
-  CHECK(row("related:demo.keepers").w > wall.w);
+  CHECK(row("section:sizes").y > std::max(item_with(list, "Second bell.")->rect.bottom(), tide.bottom()));
+  CHECK(row("section:sizes").w > wall.w);
   // A name once a turn, a time once while it stands; the player's own on a ground; a note between.
   CHECK(said("Orla Venn") == 3);  // in the watch's table, and two turns
   CHECK(said("You") == 1);
@@ -7136,7 +7136,9 @@ TEST_CASE("what stands beside what (protocol 1.35): a number on its switch's row
   auto pages = test::decoded<grace::protocol::SpacePages>(test::space("demo").pages);
   for (grace::protocol::Page& page : pages.pages) {
     if (page.id == "demo.watch") {
-      grace::protocol::PageBlock& block = page.sections->back().blocks.front();
+      const auto talk = std::find_if(page.sections->begin(), page.sections->end(),
+                                     [](const grace::protocol::PageSection& one) { return one.id == "talk"; });
+      grace::protocol::PageBlock& block = talk->blocks.front();
       block.component = grace::protocol::Component::computed_sentence;
       block.props.reset();
     }
@@ -11858,4 +11860,52 @@ TEST_CASE("a press on the browser button while Quick switches is open closes the
   REQUIRE(button.w > 0);
   CHECK(view.pointer(Pointer{Pointer::Kind::press, button.x + 5, button.y + 5}).kind == Action::Kind::none);
   CHECK_FALSE(view.quick_open());
+}
+
+TEST_CASE("a picture under a number's slider of the size it gives: larger and smaller with it, the default's own edge behind "
+          "it, and the row's words beside it (protocol 1.45, D543)") {
+  using grace::tokens::Colour;
+  PageView view = loaded("demo", "demo.watch");
+  DisplayList list;
+  // The screens and boxes drawn: a gold edge within the row of `key`, and the default's faint one.
+  const auto edge = [&](const std::string& key, Colour colour) -> const Item* {
+    const Rect row = view.bounds_of("setting:" + key).row;
+    const auto it = std::find_if(list.items.begin(), list.items.end(), [&](const Item& item) {
+      return item.shape == Shape::stroke && item.colour == colour && item.rect.y >= row.y && item.rect.bottom() <= row.bottom() &&
+             item.rect.x > row.x + row.w / 2;
+    });
+    return it == list.items.end() ? nullptr : &*it;
+  };
+  for (const auto& [width, scale] : {std::pair{1920.0f, 1.0f}, std::pair{1280.0f, 1.25f}, std::pair{900.0f, 1.0f}}) {
+    CAPTURE(width);
+    for (const char* key : {"board.size", "slate.size"}) {
+      CAPTURE(key);
+      const auto at = [&](double value) {
+        view.set_values(Json{{key, value}});
+        for (int i = 0; i < 64 && view.focused() != "setting:" + std::string(key); ++i) {
+          press(view, std::string_view(key) == "board.size" && view.focused() == "setting:slate.size" ? Key::up : Key::down);
+        }
+        REQUIRE(view.focused() == "setting:" + std::string(key));
+        view.layout(Viewport{width, 1080, scale}, test::fonts(), list);
+        const Item* const now = edge(key, Colour::gold);
+        REQUIRE(now != nullptr);
+        CHECK((edge(key, Colour::ink_faint) != nullptr) == (value != 100));
+        return now->rect;
+      };
+      const Rect own = at(100);
+      const Rect large = at(200);
+      const Rect small = at(50);
+      CHECK(large.h == doctest::Approx(2 * own.h).epsilon(0.06));
+      CHECK(large.w == doctest::Approx(2 * own.w).epsilon(0.06));
+      CHECK(small.h == doctest::Approx(own.h / 2).epsilon(0.08));
+      // The help, open on the row in focus, keeps clear of the picture.
+      const Rect row = view.bounds_of("setting:" + std::string(key)).row;
+      for (const Item& item : list.items) {
+        if (item.shape == Shape::text && item.colour == Colour::ink_mute && item.rect.y > row.y + 30 * scale &&
+            item.rect.bottom() < row.bottom() && item.rect.x < row.x + 10) {
+          CHECK(item.rect.right() <= row.right() - std::round(184 * scale));
+        }
+      }
+    }
+  }
 }

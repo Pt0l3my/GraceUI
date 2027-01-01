@@ -778,12 +778,6 @@ blocks = [{ kind = "settings", keys = ["dial.shown", "dial.x", "dial.y"] }]
 actions = [{ id = "move_dial", label = "Move it on the screen", command = "settings.set", tone = "secondary", place = { x = "dial.x", y = "dial.y", shown_with = "dial.shown" } }]
 
 [[page.sections]]
-id = "sizes"
-title = "Sizes"
-description = "What stands in the watch's way, larger or smaller."
-blocks = [{ kind = "settings", keys = ["board.size", "slate.size"] }]
-
-[[page.sections]]
 id = "roster"
 title = "On the wall"
 blocks = [{ kind = "component", component = "table", topic = "lantern.watch", props = { field = "roster", empty = "Nobody stands the watch." } }]
@@ -800,6 +794,12 @@ id = "talk"
 title = "What was said"
 blocks = [{ kind = "component", component = "transcript", topic = "lantern.talk", props = { empty = "Nothing has been said tonight." } }]
 column = 2
+
+[[page.sections]]
+id = "sizes"
+title = "Sizes"
+description = "What stands in the watch's way, larger or smaller."
+blocks = [{ kind = "settings", keys = ["board.size", "slate.size"] }]
 
 [[page]]
 id = "demo.lamps"

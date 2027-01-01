@@ -753,7 +753,8 @@ bool test_box(std::uint32_t index, std::uint64_t panel, const char* id, float (&
     return false;
   }
   const grace::view::ListView& view = own().shown[index].view;
-  std::optional<grace::view::Rect> box = view.row_box(id);
+  std::optional<grace::view::Rect> box =
+      std::string_view(id) == "*button" ? view.button_box() : view.row_box(id);  // its foot's button (D541)
   if (!box) {
     box = view.tab_box(id);
   }

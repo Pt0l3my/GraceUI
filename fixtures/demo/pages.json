@@ -641,20 +641,6 @@
           ]
         },
         {
-          "id": "sizes",
-          "title": "Sizes",
-          "description": "What stands in the watch's way, larger or smaller.",
-          "blocks": [
-            {
-              "kind": "settings",
-              "keys": [
-                "board.size",
-                "slate.size"
-              ]
-            }
-          ]
-        },
-        {
           "id": "roster",
           "title": "On the wall",
           "blocks": [
@@ -699,6 +685,20 @@
             }
           ],
           "column": 2
+        },
+        {
+          "id": "sizes",
+          "title": "Sizes",
+          "description": "What stands in the watch's way, larger or smaller.",
+          "blocks": [
+            {
+              "kind": "settings",
+              "keys": [
+                "board.size",
+                "slate.size"
+              ]
+            }
+          ]
         }
       ]
     },

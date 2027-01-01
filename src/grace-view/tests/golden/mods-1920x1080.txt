@@ -74,7 +74,7 @@ stroke  rule          340, 772 1540x135  r5 w1 clip1
 text    gold          365, 792  154x20   clip1 glyphs 14 "The game's lists"
 segment ink.mute     1843, 800    4x4    w2 clip1 ^
 segment ink.mute     1847, 800    4x4    r1 w2 clip1 v
-text    ink.mute      365, 817 1097x25   clip1 glyphs 106 "Mods that would answer the game's own lists and questions for you, by pressing up, down or choose in them. Off until you allow it."
+text    ink.mute      365, 817 1358x25   clip1 glyphs 131 "Mods that would answer the game's own lists and questions for you, or begin a talk, by pressing the game's keys named here and no others. Off until you allow it."
 text    ink.mute      365, 857  135x25   clip1 glyphs 14 "Nothing to show."
 fill    ground.2      340, 927 1540x163  r5 clip1
 stroke  rule          340, 927 1540x163  r5 w1 clip1

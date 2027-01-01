@@ -34,11 +34,11 @@ demo "port":
 demo "lantern.": 4:lantern.fog_gap_s 4:lantern.hour_gap_s 4:lantern.brightness 4:lantern.festival 4:lantern.colour 4:lantern.keeper 4:lantern.enabled 4:lantern.oil_kind 4:lantern.oil_token 4:lantern.night_only 4:lantern.fog_bell 4:lantern.hour_bell 4:lantern.mode 4:lantern.oil_grade 4:lantern.gap_s 4:lantern.trim_key 4:lantern.wakes_watch 4:lantern.wicks 4:lantern.shield
 demo "wick": 2:lantern.trim_key 2:lantern.wicks
 demo "menu":
-demo "Size":
+demo "Size": 2:slate.size 2:board.size
 demo "keepers": 0:page:demo.keepers 2:isle.walk_shown 5:page:demo.folk 5:page:demo.year
 demo "log": 0:page:demo.log 5:lantern.keeper
 demo "season": 5:page:demo.folk 5:page:demo.lightings
-demo " the ": 0:page:demo.setup 0:page:demo.map 0:page:demo.watch 0:page:demo.year 2:isle.glow 2:lantern.hour_bell 2:dial.shown 2:isle.walk_shown 2:lantern.oil_grade 2:lantern.trim_key 2:lantern.wakes_watch 3:thing:lamp.harbour-mouth 3:thing:folk.mabel 3:thing:folk.wren 5:page:demo.behaviour 5:lantern.fog_gap_s 5:lantern.hour_gap_s 5:lantern.brightness 5:lantern.festival 5:lantern.colour 5:page:demo.folk 5:page:demo.handbook 5:dial.x 5:dial.y 5:lantern.keeper 5:page:demo.keepers 5:page:demo.lamps 5:lantern.enabled 5:page:demo.log 5:lantern.oil_kind 5:lantern.oil_token 5:lantern.night_only 5:page:demo.overview 5:lantern.fog_bell 5:lantern.mode 5:lantern.gap_s 5:lantern.wicks 5:lantern.shield
+demo " the ": 0:page:demo.setup 0:page:demo.map 0:page:demo.watch 0:page:demo.year 2:isle.glow 2:lantern.hour_bell 2:dial.shown 2:isle.walk_shown 2:lantern.oil_grade 2:lantern.trim_key 2:lantern.wakes_watch 3:thing:lamp.harbour-mouth 3:thing:folk.mabel 3:thing:folk.wren 5:page:demo.behaviour 5:lantern.fog_gap_s 5:lantern.hour_gap_s 5:lantern.brightness 5:lantern.festival 5:lantern.colour 5:page:demo.folk 5:page:demo.handbook 5:dial.x 5:dial.y 5:lantern.keeper 5:slate.size 5:page:demo.keepers 5:page:demo.lamps 5:lantern.enabled 5:page:demo.log 5:board.size 5:lantern.oil_kind 5:lantern.oil_token 5:lantern.night_only 5:page:demo.overview 5:lantern.fog_bell 5:lantern.mode 5:lantern.gap_s 5:lantern.wicks 5:lantern.shield
 demo "glimmer": 5:lantern.brightness
 demo "zzz":
 demo "KÉY": 4:lantern.oil_token 4:lantern.trim_key 5:isle.walk_shown

@@ -538,7 +538,8 @@ TEST_CASE("a screen of a fixed size in the world grows and shrinks on the displa
   CHECK(one(5.5f, 1, 2160) == doctest::Approx(talk).epsilon(0.01));  // on twice the lines its own pixels are twice as many
   // Close by, or made large, it never outgrows the picture.
   for (const float distance : {3.0f, 4.0f, 5.5f}) {
-    CHECK(one(distance, 4) < 1.1f);
+    CHECK(one(distance, 4) < 0.91f);
+    CHECK(one(distance, 4) > 0.45f);  // and no smaller than that asks
   }
   // As before without one: as large at any distance.
   CHECK(one(11, 0) == doctest::Approx(one(5.5f, 0)).epsilon(0.1));

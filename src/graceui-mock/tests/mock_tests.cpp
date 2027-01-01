@@ -1665,7 +1665,7 @@ TEST_CASE("taps for the game's own list: off until allowed, one at a time, and t
     CAPTURE(key);
     CHECK(tap(GRACEUI_TAP_DOWN, key, me).first == GRACEUI_REFUSED);
   }
-  CHECK(tap(4, kDown, me).first == GRACEUI_REFUSED);
+  CHECK(tap(5, kDown, me).first == GRACEUI_REFUSED);
   graceui_mock_player_holds_a_key(1);
   CHECK(tap(GRACEUI_TAP_DOWN, kDown, me).second.answer == GRACEUI_TAP_PLAYER);
   graceui_mock_player_holds_a_key(0);
