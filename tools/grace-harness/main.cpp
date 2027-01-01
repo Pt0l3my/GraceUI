@@ -15861,6 +15861,13 @@ void run_serve_only_refused(const std::wstring& dll) {
   check(asked == GRACEUI_REFUSED, "serve only: refused in the game's own program", "asked: %s", status_name(asked));
 }
 
+// What a scenario's process ends with once its checks are through and have all passed, told to the one that started it.
+// Never 0: under Wine a process that a signal ends (an instruction its CPU has not, in the software Vulkan driver) ends
+// with 0, and a scenario cut off in its middle counted as passed (found 2027-01-01).
+constexpr const wchar_t* kAsked = L"GRACE_HARNESS_ASKED";
+constexpr DWORD kAllPassed = 0x600D;
+constexpr int kNoLastWord = -2;
+
 // The closed game's program, in a process of its own (run_closed_then_game's child): it serves, and once told to it
 // changes a setting from a tab and stops at once.
 void run_closed_program(const std::wstring& dll) {
@@ -15902,6 +15909,7 @@ void run_closed_then_game(const std::wstring& dll) {
   const HANDLE ready = CreateEventW(nullptr, TRUE, FALSE, (name + L"-ready").c_str());
   const HANDLE end = CreateEventW(nullptr, TRUE, FALSE, (name + L"-end").c_str());
   std::fflush(stdout);
+  SetEnvironmentVariableW(kAsked, L"1");
   std::wstring command = L"\"" + this_program() + L"\" --dll \"" + dll + L"\" --scenario closed-program";
   STARTUPINFOW startup{};
   startup.cb = sizeof startup;
@@ -15958,15 +15966,16 @@ void run_closed_then_game(const std::wstring& dll) {
   const GraceUiStatus refused = table->stop_serving(demo.answer.consumer);
   const auto serve_only = function_of<GraceUiServeOnlyFn>(grace.module, "GraceUI_ServeOnly");
   const GraceUiStatus late = serve_only != nullptr ? serve_only() : GRACEUI_FAULT;
-  check(served && waited && runs && code == 0 && scale == "1.5" && !rows.empty() &&
+  check(served && waited && runs && code == kAllPassed && scale == "1.5" && !rows.empty() &&
             grace.setting("ui.menu.table_rows") == rows && kept.is_object() &&
             kept["values"].value("ui.scale", 0.0) == 1.5 && kept["values"].contains("ui.menu.table_rows") &&
             view.serve_only == 0 && view.port == port && refused == GRACEUI_REFUSED && late == GRACEUI_TOO_LATE,
         "closed, then the game: the address and both sides' settings pass over",
         "the program served (%s), the game waited (%s) and had the port %llu ms after the program was told to end "
-        "(its process: %lu); ui.scale, changed there, %s here; table rows, changed here, %s; the file: %s; the game's "
-        "stop_serving: %s; its GraceUI_ServeOnly: %s",
-        served ? "yes" : "NO", waited ? "yes" : "NO", took, code, scale.c_str(), rows.c_str(),
+        "(its process %s, %lu); ui.scale, changed there, %s here; table rows, changed here, %s; the file: %s; the "
+        "game's stop_serving: %s; its GraceUI_ServeOnly: %s",
+        served ? "yes" : "NO", waited ? "yes" : "NO", took, code == kAllPassed ? "passed" : "did NOT pass", code,
+        scale.c_str(), rows.c_str(),
         kept.is_object() ? kept["values"].dump().c_str() : "-", status_name(refused), status_name(late));
   DeleteFileW(settings_file_of(dll).c_str());
   SetEnvironmentVariableW(L"GRACEUI_TEST_PORT", nullptr);
@@ -20868,13 +20877,6 @@ std::wstring this_program() {
   const DWORD length = GetModuleFileNameW(nullptr, program, MAX_PATH);
   return std::wstring(program, length);
 }
-
-// What a scenario's process ends with once its checks are through and have all passed, told to the one that started it.
-// Never 0: under Wine a process that a signal ends (an instruction its CPU has not, in the software Vulkan driver) ends
-// with 0, and a scenario cut off in its middle counted as passed (found 2027-01-01).
-constexpr const wchar_t* kAsked = L"GRACE_HARNESS_ASKED";
-constexpr DWORD kAllPassed = 0x600D;
-constexpr int kNoLastWord = -2;
 
 // Runs `program` (this one, unless named) for one scenario, in a process of its own; answers its exit code, 0 once its
 // checks have all passed, kNoLastWord if it ended with 0 before they were through.

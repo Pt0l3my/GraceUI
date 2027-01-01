@@ -1343,8 +1343,11 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
         await railIs(page, width < 1000);
         for (const key of ["board.size", "slate.size"]) {
           const row = page.locator(`[data-row='setting:${key}']`);
-          const track = (await row.locator("[role=slider]").boundingBox())!;
-          const picture = (await row.locator(".size-picture").boundingBox())!;
+          // Both read at once: the page may still be moving from the last slider to this one.
+          const [track, picture] = await row.evaluate((el) => ["[role=slider]", ".size-picture"].map((sel) => {
+            const { y, width, height } = el.querySelector(sel)!.getBoundingClientRect();
+            return { y, width, height };
+          })) as [{ y: number; width: number; height: number }, { y: number }];
           assert.ok(track.width >= 120, `${key} at ${width}: its slider is ${track.width} px wide`);
           assert.ok(picture.y >= track.y + track.height, `${key} at ${width}: the picture is under the slider`);
           const share = () => row.locator(".size-picture").getAttribute("data-share");

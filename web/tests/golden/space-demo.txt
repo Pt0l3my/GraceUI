@@ -171,6 +171,12 @@ page demo.watch:
   Tamsin Reed
   Second bell.
   22:00
+  SIZES
+  What stands in the watch's way, larger or smaller.
+  Notice board, size
+  100%
+  Keeper's slate, size
+  100%
   RELATED
   Keepers
   Who keeps the lantern, their ward words, and the oil they burn.
@@ -736,6 +742,12 @@ page demo.watch:
   Tamsin Reed
   Second bell.
   22:00
+  SIZES
+  What stands in the watch's way, larger or smaller.
+  Notice board, size
+  100%
+  Keeper's slate, size
+  100%
   RELATED
   Keepers
   Who keeps the lantern, their ward words, and the oil they burn.
@@ -1374,6 +1386,12 @@ page demo.watch:
   Tamsin Reed
   Second bell.
   22:00
+  SIZES
+  What stands in the watch's way, larger or smaller.
+  Notice board, size
+  100%
+  Keeper's slate, size
+  100%
   RELATED
   Keepers
   Who keeps the lantern, their ward words, and the oil they burn.
