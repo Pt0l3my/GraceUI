@@ -1880,14 +1880,23 @@ button.lives-in, button.link, button.quick__home {
   box-shadow: 0 0 0 2px var(--ground-2);
 }
 
-/* What size the number gives, under its slider (D543). */
+/* What size the number gives, under its slider (D543), the row's name beside the slider, as in game. */
+.row:has(.size-picture) {
+  align-items: flex-start;
+}
+
+.row:has(.size-picture) > .row__text > .row__line {
+  padding-top: 5px;
+}
+
 .slider:has(> .size-picture) {
   flex-wrap: wrap;
   justify-content: flex-end;
 }
 
 .size-picture {
-  flex: none;
+  flex: 0 0 100%;  /* a line of its own under the slider, drawn at its right end */
+  height: 112px;
   margin-top: var(--space-4);
 }
 

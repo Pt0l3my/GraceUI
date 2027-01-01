@@ -31,7 +31,7 @@ export function SizePicture({ what, value, whole }: { what: SettingPreview; valu
   const now = sizeBox(what, share);
   const own = sizeBox(what, 1);
   return (
-    <svg class="size-picture" viewBox="0 0 184 112" width="184" height="112" aria-hidden="true" data-share={share.toFixed(2)}>
+    <svg class="size-picture" viewBox="0 0 184 112" preserveAspectRatio="xMaxYMid meet" aria-hidden="true" data-share={share.toFixed(2)}>
       {what === "beside" ? (
         <>
           <rect class="size-picture__edge" x="4" y={GROUND} width="176" height="1" />
