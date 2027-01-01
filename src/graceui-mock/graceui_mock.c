@@ -171,6 +171,7 @@ static struct {
   uint32_t tap_pressed;    /* its key */
   uint32_t player_key;     /* the test's word: the player holds a key */
   GraceUiConsumer held_back; /* whose hold_back_player stands */
+  uint32_t holder_modal;   /* it asked as GRACEUI_HOLDER_MODAL */
   uint32_t holder_wants;   /* what it takes now: request_input's wants, then set_input_wants' (ABI 1.19) */
   uint32_t pointer_shape;  /* set_pointer_shape's, GRACEUI_POINTER_ARROW at each grant (ABI 1.19) */
   uint32_t menu_open;      /* open_page granted (ABI 1.20): GraceUI's menu open on menu_page */
@@ -1397,6 +1398,7 @@ static GraceUiStatus mock_request_input(GraceUiConsumer consumer, const GraceUiI
         g.may_look = (flags & GRACEUI_INPUT_LOOK) != 0;
         g.looking = 0;
         g.holder_wants = request->wants;
+        g.holder_modal = (uint32_t)modal;
         g.pointer_shape = GRACEUI_POINTER_ARROW;
         g.pointer_at = (flags & GRACEUI_INPUT_POINTER_AT) != 0;
         g.pointer_x = g.pointer_at ? request->pointer_x : 0.0f;
@@ -2877,7 +2879,7 @@ int graceui_mock_release_hotkey(GraceUiConsumer consumer, uint32_t hotkey_id) {
 /* Whether the mouse reaches the list on `panel_id` beside its mod's holder (ABI 1.31, D549). */
 static int pointed(uint64_t panel_id) {
   const MockMod* mod = mod_of(g.holder);
-  return mod != NULL && mod->pointer_list == panel_id && g.holder_panel != panel_id &&
+  return mod != NULL && mod->pointer_list == panel_id && g.holder_panel != panel_id && !g.holder_modal &&
          g.panels[panel_id - 1].shown && (g.holder_wants & GRACEUI_WANT_MOUSE) != 0;
 }
 

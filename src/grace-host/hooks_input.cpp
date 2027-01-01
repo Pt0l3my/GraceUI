@@ -344,12 +344,12 @@ Outcome route(HWND window, UINT message, WPARAM wparam, LPARAM lparam, bool unic
       const auto vk = static_cast<std::uint32_t>(wparam);
       const Key key = grace::input::key_from_message(bits, vk);
       const bool repeat = down && (bits & (1u << 30)) != 0;
-      // The modifiers are read only for a fresh press of a key some hotkey binds, with no holder or the menu holding
-      // (a page key's second press, D306): GetKeyState can cost a call into Wine's server (100 us and more under Xvfb),
+      // The modifiers are read only for a fresh press of a key some hotkey binds, where one can fire: with no holder or a
+      // panel's with the mouse alone (D550), or the menu holding (a page key's second press, D306): GetKeyState can cost a call into Wine's server (100 us and more under Xvfb),
       // and no other message has a use for them.
       const grace::input::Holder holder = input::capture().holder();
       const bool bound = down && !repeat && key != grace::input::kNoKey && input::hotkeys().bound_keys().test(key) &&
-                         (!holder.holds() || holder.kind == grace::input::Kind::menu);
+                         (!holder.holds() || holder.kind == grace::input::Kind::menu || holder.mouse_alone());
       const std::uint8_t modifiers = bound ? modifiers_now() : 0;
       const bool typed = bound && holder.kind == grace::input::Kind::menu && typed_into(vk, modifiers);
       Decision decision = rules.key(key, vk, down, system, repeat, now, modifiers, typed);

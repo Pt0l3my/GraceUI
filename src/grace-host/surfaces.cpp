@@ -1534,7 +1534,7 @@ GraceUiStatus poll(GraceUiConsumer consumer, GraceUiEvent& out, bool protocol, b
     grace::input::Mail mail;
     std::uint32_t dropped = 0;
     // A list's events wait in a queue of their own: of two holders, the one that held first is told first (D534).
-    const std::uint32_t listed = lists ? lists::waiting_of(consumer, owner) : 0;
+    const grace::input::Before listed = lists ? lists::waiting_of(consumer, owner) : grace::input::Before{};
     while (holder && input::holder_mail()->take(static_cast<std::uint16_t>(owner), consumer, mail, dropped, listed)) {
       if (mail.panel != 0 && !windows) {
         continue;  // a window's event, for an event too small to carry it (ABI 1.16): never given

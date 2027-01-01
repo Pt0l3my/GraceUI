@@ -46,10 +46,18 @@ struct Mail {
   // A window's (G46, ABI 1.16): the window it is for, 0 for a holder's. Its key, character, pointer and pad events, and
   // what happened to it (kind window: GRACEUI_WINDOW_* in window_event, why it closed, its content's new size).
   std::uint64_t panel = 0;
+  std::uint32_t order = 0;  // when it was posted, among all: a number that rises, and is never 0
   std::uint32_t window_event = 0;
   std::uint32_t window_why = 0;
   float width = 0.0f;
   float height = 0.0f;
+};
+
+// What a take stops at, for something that waits elsewhere and comes next: of holder `generation` (0: nothing), and of
+// what that holder's own mail holds, what came after `order` (0: all of it).
+struct Before {
+  std::uint32_t generation = 0;
+  std::uint32_t order = 0;
 };
 
 inline constexpr std::uint32_t kMailPerHolder = 256;
@@ -95,9 +103,8 @@ class HolderMail {
   void end(std::uint32_t generation, std::uint32_t why) noexcept;
 
   // The mod's poll, on any of its threads: its next event and how many were dropped before it; false if none waits.
-  // `before`: only what came before the holder of that number, for something of that one waits elsewhere (a list's
-  // events, D534); the rest waits. 0: whatever is next.
-  bool take(std::uint16_t owner, std::uint64_t token, Mail& out, std::uint32_t& dropped, std::uint32_t before = 0);
+  // `before`: only what came before something that waits elsewhere (a list's events, D534, D549); the rest waits.
+  bool take(std::uint16_t owner, std::uint64_t token, Mail& out, std::uint32_t& dropped, Before before = {});
 
  private:
   struct Box {
@@ -117,6 +124,7 @@ class HolderMail {
   }
   Box* box_of(std::uint16_t owner) const noexcept;
   Box& prepare(std::uint16_t owner, std::uint64_t token);
+  Mail numbered(Mail mail) noexcept;
   bool pop(Box& box, Mail& out);
 
   std::array<std::atomic<Box*>, kMailBoxes> boxes_{};
@@ -124,6 +132,7 @@ class HolderMail {
   std::atomic<std::uint64_t> active_{0};   // the active holder: its owner and generation, 0 for none
   std::array<std::atomic<std::uint16_t>, kMailPads> pad_raw_{};
   std::atomic<Notify> notify_{nullptr};
+  std::atomic<std::uint32_t> posted_{0};
 };
 
 }  // namespace grace::input

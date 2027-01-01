@@ -45,6 +45,13 @@ void HolderMail::enable(std::uint16_t owner, std::uint64_t token, std::uint32_t 
   active_.store(pack(owner, generation), std::memory_order_release);
 }
 
+Mail HolderMail::numbered(Mail mail) noexcept {
+  do {
+    mail.order = posted_.fetch_add(1, std::memory_order_relaxed) + 1;
+  } while (mail.order == 0);
+  return mail;
+}
+
 void HolderMail::open_box(std::uint16_t owner, std::uint64_t token) { prepare(owner, token); }
 
 void HolderMail::post_window(std::uint16_t owner, std::uint64_t token, const Mail& mail) noexcept {
@@ -56,7 +63,7 @@ void HolderMail::post_window(std::uint16_t owner, std::uint64_t token, const Mai
       box->owner.load(std::memory_order_acquire) != owner) {
     return;
   }
-  box->ring.push(mail);  // full: the newest dropped and counted
+  box->ring.push(numbered(mail));  // full: the newest dropped and counted
   if (const Notify notify = notify_.load(std::memory_order_acquire); notify != nullptr) {
     notify(owner);
   }
@@ -79,7 +86,7 @@ void HolderMail::post(const Mail& mail) noexcept {
     return;
   }
   if (Box* box = box_of(static_cast<std::uint16_t>(now >> 32)); box != nullptr) {
-    box->ring.push(mail);  // full: the newest dropped and counted
+    box->ring.push(numbered(mail));  // full: the newest dropped and counted
     if (const Notify notify = notify_.load(std::memory_order_acquire); notify != nullptr) {
       notify(static_cast<std::uint16_t>(now >> 32));  // dropped or kept, the mod has something to poll
     }
@@ -120,6 +127,7 @@ void HolderMail::end(std::uint32_t generation, std::uint32_t why) noexcept {
     mail.kind = MailKind::ended;
     mail.generation = generation;
     mail.why = why;
+    mail = numbered(mail);
     if (!box->ring.push(mail)) {
       // A full box: the end matters more than any event before it, which the mod would discard anyway.
       Mail stale;
@@ -147,7 +155,7 @@ bool HolderMail::pop(Box& box, Mail& out) {
 }
 
 bool HolderMail::take(std::uint16_t owner, std::uint64_t token, Mail& out, std::uint32_t& dropped,
-                      std::uint32_t before) {
+                      Before before) {
   Box* box = box_of(owner);
   if (box == nullptr || box->token.load(std::memory_order_acquire) != token) {
     return false;
@@ -156,9 +164,13 @@ bool HolderMail::take(std::uint16_t owner, std::uint64_t token, Mail& out, std::
   const std::uint64_t now = active_.load(std::memory_order_acquire);
   const std::uint32_t current =
       now != 0 && static_cast<std::uint16_t>(now >> 32) == owner ? static_cast<std::uint32_t>(now) : 0;
-  const auto early = [&](std::uint32_t generation) { return before == 0 || generation < before; };
+  const auto early = [&](std::uint32_t generation, std::uint32_t order) {
+    return before.generation == 0 || generation < before.generation ||
+           (generation == before.generation && before.order != 0 && order != 0 &&
+            static_cast<std::int32_t>(order - before.order) < 0);
+  };
   std::uint64_t pending = box->pending_end.load(std::memory_order_acquire);
-  if (pending != 0 && early(static_cast<std::uint32_t>(pending >> 32)) &&
+  if (pending != 0 && early(static_cast<std::uint32_t>(pending >> 32), 0) &&
       (pending = box->pending_end.exchange(0, std::memory_order_acq_rel)) != 0) {
     out = Mail{};
     out.kind = MailKind::ended;
@@ -172,7 +184,7 @@ bool HolderMail::take(std::uint16_t owner, std::uint64_t token, Mail& out, std::
     if (mail.kind != MailKind::ended && mail.panel == 0 && mail.generation != current) {
       continue;  // a holder that has ended: its events are gone, its end comes (a window's are kept: G46)
     }
-    if (mail.panel == 0 && !early(mail.generation)) {
+    if (mail.panel == 0 && !early(mail.generation, mail.order)) {
       box->held = true;
       box->next = mail;
       return false;

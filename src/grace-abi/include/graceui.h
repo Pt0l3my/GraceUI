@@ -861,7 +861,7 @@ typedef struct GraceUiPadKeyboard {
 /* ---- Hotkeys (D77, D155): an action with a default key and modifiers or a pad chord; GraceUI's Hotkeys page rebinds it.
  *
  * GraceUI watches for the hotkey in the game's window procedure: a fresh press of its key with exactly its modifiers,
- * while no holder has input, is one press, which the mod takes through poll (GRACEUI_EVENT_HOTKEY) on its own thread.
+ * while no holder has input, or a panel with the mouse alone (D550), is one press, which the mod takes through poll (GRACEUI_EVENT_HOTKEY) on its own thread.
  * The press, its repeats, characters and release never reach the game; a key bound with no modifier is never the
  * game's while it is bound, through DirectInput as well. A default already taken (by another hotkey, or the menu key)
  * registers unbound: the hotkey exists and fires nothing until the player binds it (GraceUI 0.6's Hotkeys page), and

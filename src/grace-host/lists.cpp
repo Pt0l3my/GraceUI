@@ -58,6 +58,7 @@ struct Said {
   std::uint32_t what = 0;  // GRACEUI_LIST_*, whether the turning began, or why it ended
   std::string id;
   std::uint32_t generation = 0;  // the holder it is of
+  std::uint32_t order = 0;       // the holder's mail it came of (Mail::order), for a list beside its holder; else 0
 };
 
 // What a mod asked of a panel and GraceUI's thread has not taken yet.
@@ -75,6 +76,7 @@ struct Held {
   GraceUiConsumer consumer = 0;
   std::uint32_t owner = 0;
   bool told = false;
+  std::uint32_t order = 0;  // Said::order, for what is answered now
 };
 
 struct Shared {
@@ -117,6 +119,10 @@ struct Shown {
   float width = 0;
   float height = 0;
   std::uint32_t layouts = 0;
+  // Where the pointer last was, in the back buffer's pixels, on a list that has it alone (D549, D550).
+  bool rests = false;
+  float rest_x = 0;
+  float rest_y = 0;
 };
 
 struct Look {
@@ -135,16 +141,8 @@ struct Pad {
   std::int64_t next = 0;
 };
 
-// Where the pointer last was on a list that has it alone.
-struct Resting {
-  std::uint64_t panel = 0;  // 0: on none
-  float x = 0;              // in the back buffer's pixels
-  float y = 0;
-};
-
 struct Own {
   std::array<Shown, kMaxPanels> shown;
-  Resting resting;
   std::vector<Held> held;  // the holders whose end has not come yet, the newest last
   Pad pad;
   Look look;
@@ -174,7 +172,7 @@ void say_locked(Shared& s, const Held& to, std::uint32_t kind, std::uint32_t wha
     }
     waiting.erase(old);
   }
-  waiting.push_back(Said{to.consumer, to.panel, kind, what, std::move(id), to.generation});
+  waiting.push_back(Said{to.consumer, to.panel, kind, what, std::move(id), to.generation, to.order});
 }
 
 void say(const Held& to, std::uint32_t kind, std::uint32_t what, std::string id) {
@@ -389,6 +387,12 @@ void pointer_at(Own& o, const Held& held, const grace::input::Mail& mail) {
   shown.dirty = true;
 }
 
+void rest(Shown& shown, const grace::input::Mail& mail) noexcept {
+  shown.rests = true;
+  shown.rest_x = mail.x;
+  shown.rest_y = mail.y;
+}
+
 void pointer_to(Own& o, const Held& held, const grace::input::Mail& mail) {
   if (Shown& shown = o.shown[held.index]; shown.panel == held.panel) {
     if (walks(input::capture().holder())) {
@@ -397,7 +401,7 @@ void pointer_to(Own& o, const Held& held, const grace::input::Mail& mail) {
       shown.view.set_held(false);
       shown.view.set_pointed(true);
     }
-    o.resting = Resting{held.panel, mail.x, mail.y};
+    rest(shown, mail);
     pointer_at(o, held, mail);
   }
 }
@@ -433,22 +437,22 @@ void pointer_beside(Own& o, const grace::input::Mail& mail) {
   }
   shown.dirty = true;
   if (mail.why == kAway) {
-    o.resting = Resting{};
+    shown.rests = false;
     shown.view.pointer(Pointer{Pointer::Kind::leave});
     return;
   }
-  o.resting = Resting{mail.panel, mail.x, mail.y};
-  pointer_at(o, Held{mail.generation, index, mail.panel, shown.consumer, holder.owner, true}, mail);
+  rest(shown, mail);
+  pointer_at(o, Held{mail.generation, index, mail.panel, shown.consumer, holder.owner, true, mail.order}, mail);
 }
 
 // The pointer rests while the list under it changes: what it lies on now. True if another row is lit than before.
-bool still_there(Own& o, Shown& shown, std::uint32_t index) {
-  if (o.resting.panel != shown.panel || shown.panel == 0) {
+bool still_there(Shown& shown, std::uint32_t index) {
+  if (!shown.rests) {
     return false;
   }
   Pointer p{Pointer::Kind::move};
   const Held at{0, index, shown.panel, shown.consumer, 0, false};
-  if (!on_panel(at, o.resting.x, o.resting.y, p.x, p.y)) {
+  if (!on_panel(at, shown.rest_x, shown.rest_y, p.x, p.y)) {
     return false;
   }
   const std::string was(shown.view.focused());
@@ -588,10 +592,17 @@ void lay_out(Shown& shown, std::uint32_t index, const Look& look) {
   }
 }
 
-// Whether the back buffer's point (x, y) lies on panel `panel` of slot `index` as it is shown. Any thread; never waits.
-bool lies_in(std::uint32_t index, std::uint64_t panel, float x, float y) noexcept {
+// Whether the back buffer's point (x, y) lies on panel `panel` of slot `index` as it is shown; `unread` where the panel is
+// being moved at this moment and can't be read. Any thread; never waits.
+bool lies_in(std::uint32_t index, std::uint64_t panel, float x, float y, bool unread) noexcept {
   grace::abi::PanelView view;
-  if (panel == 0 || index >= kMaxPanels || !session::panels().view(index, view) || view.id != panel || !view.visible) {
+  if (panel == 0 || index >= kMaxPanels) {
+    return false;
+  }
+  if (!session::panels().view(index, view)) {
+    return unread && session::panels().alive(index, panel);
+  }
+  if (view.id != panel || !view.visible) {
     return false;
   }
   if (standing::stands(index, panel)) {
@@ -612,7 +623,7 @@ bool lies_in(std::uint32_t index, std::uint64_t panel, float x, float y) noexcep
 // ... and isn't covered there by the holder's own panel, whose pointer it is first.
 bool lies_on(const grace::input::Holder& holder, std::uint32_t index, std::uint64_t panel, float x, float y) noexcept {
   const std::uint64_t own = session::panel_of_holder(holder.generation);
-  return !lies_in(static_cast<std::uint32_t>((own & 0xFFu) - 1), own, x, y) && lies_in(index, panel, x, y);
+  return !lies_in(static_cast<std::uint32_t>((own & 0xFFu) - 1), own, x, y, true) && lies_in(index, panel, x, y, false);
 }
 
 void serve_all() {
@@ -641,14 +652,11 @@ void serve_all() {
   o.look = look;
   std::uint32_t pointed_at = 0;
   const grace::input::Holder now = input::capture().holder();
-  std::uint64_t pointed = beside(now, pointed_at);
+  const std::uint64_t pointed = beside(now, pointed_at);
+  // ... and the holder's own, if it has the mouse alone (D550): both at once, each where the pointer is on it.
   const bool walked = holder != nullptr && walks(now);
-  if (pointed == 0 && holder != nullptr && !walked && holder->generation == now.generation) {
-    pointed = holder->panel;  // its own holder, with the mouse alone (D550)
-  }
-  if (pointed == 0) {
-    o.resting = Resting{};
-  }
+  const std::uint64_t own_pointed =
+      holder != nullptr && !walked && holder->generation == now.generation && now.holds() ? holder->panel : 0;
   for (std::uint32_t i = 0; i < kMaxPanels; ++i) {
     Shown& shown = o.shown[i];
     if (shown.panel == 0) {
@@ -659,7 +667,9 @@ void serve_all() {
       shown.view.set_held(held);
       shown.dirty = true;
     }
-    if (const bool alone = !held && pointed == shown.panel; alone != shown.view.pointed()) {
+    const bool alone = !held && (pointed == shown.panel || own_pointed == shown.panel);
+    shown.rests = shown.rests && alone;
+    if (alone != shown.view.pointed()) {
       shown.view.set_pointed(alone);
       shown.dirty = true;
     }
@@ -677,7 +687,7 @@ void serve_all() {
     }
     if (shown.dirty || changed) {
       lay_out(shown, i, look);
-      if (shown.view.pointed() && still_there(o, shown, i)) {
+      if (still_there(shown, i)) {
         lay_out(shown, i, look);
       }
       shown.dirty = false;
@@ -856,18 +866,18 @@ void superseded(std::uint32_t generation) {
   }
 }
 
-std::uint32_t waiting_of(GraceUiConsumer consumer, std::uint32_t owner) noexcept {
+grace::input::Before waiting_of(GraceUiConsumer consumer, std::uint32_t owner) noexcept {
   if (!g_any.load(std::memory_order_acquire) || owner > grace::abi::kMaxConsumers) {
-    return 0;
+    return {};
   }
   Shared& s = shared();
   const std::lock_guard<std::mutex> guard(s.lock);
   for (const Said& one : s.said[owner]) {
     if (one.consumer == consumer) {
-      return one.generation;
+      return {one.generation, one.order};
     }
   }
-  return 0;
+  return {};
 }
 
 bool let_go(std::uint32_t generation) {

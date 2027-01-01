@@ -530,6 +530,25 @@ TEST_CASE("a panel with the mouse alone gives way to the menu in one step, told 
   CHECK(capture.last_close().why == Closed::menu_key);
   CHECK(capture.closes_by(Kind::panel, Closed::menu_key) == 1);
   CHECK(capture.holder().kind == Kind::menu);
+  // Where the menu can't open, it holds on, and the second press within 2 s is the player's way out.
+  {
+    Capture stuck;
+    REQUIRE(stuck.request(3, Kind::panel, want_mouse, kReady, kStart).answer == Answer::granted);
+    CHECK(stuck.menu_key(kStart + 10) == MenuKey::open_menu);
+    CHECK(stuck.menu_key(kStart + 10 + 2001) == MenuKey::open_menu);
+    CHECK(stuck.menu_key(kStart + 10 + 2001 + 1500) == MenuKey::player_exit);
+    CHECK(stuck.last_close().why == Closed::player);
+  }
+  // It took the keyboard between the key and the handover: no longer one that gives way.
+  {
+    Capture typing;
+    REQUIRE(typing.request(3, Kind::panel, want_mouse, kReady, kStart).answer == Answer::granted);
+    REQUIRE(typing.set_wants(3, want_all, kStart + 5).holds());
+    const Capture::Handover kept = typing.hand_to_menu(3, &read_claims, &claims, kStart + 10, Closed::menu_key);
+    CHECK(kept.request.answer == Answer::refused);
+    CHECK_FALSE(kept.ended.holds());
+    CHECK(typing.holder().owner == 3);
+  }
   // With the keyboard as well, or as a modal, it is asked twice as ever.
   for (const Kind kind : {Kind::panel, Kind::modal}) {
     Capture other;

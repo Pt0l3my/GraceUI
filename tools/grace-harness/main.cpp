@@ -19359,6 +19359,138 @@ void run_pointer_list(const std::wstring& dll) {
         "one press: the holder's kind %u (%u the menu's), the mod heard %s, asking then %s; the menu closed, asked again: %s",
         menu_up.holder_kind, GRACEUI_TEST_KIND_MENU, ended_by.c_str(), answer_name(refused_now.answer),
         again_after ? "granted" : "NOT GRANTED");
+
+  // 10. Hotkeys as their modifiers have it, under the mouse alone: Ctrl+J is the mod's, K with Shift is not its bare K.
+  hotkey.key = 'J';
+  hotkey.modifiers = GRACEUI_MOD_CTRL;
+  hotkey.action = "ctrl-chat";
+  hotkey.action_length = 9;
+  std::uint32_t with_ctrl = 0;
+  const GraceUiStatus bound_ctrl = table->register_hotkey(mod.me, &hotkey, &with_ctrl);
+  const auto hotkeys_heard = [&] {
+    std::string out;
+    for (int i = 0; i < 64; ++i) {
+      GraceUiEvent event{};
+      event.size = sizeof event;
+      if (table->poll(mod.me, &event) != GRACEUI_OK || event.kind == GRACEUI_EVENT_NONE) {
+        break;
+      }
+      if (event.kind == GRACEUI_EVENT_HOTKEY) {
+        out += event.hotkey_id == chat ? "K" : event.hotkey_id == with_ctrl ? "Ctrl+J" : "ANOTHER";
+      }
+    }
+    return out.empty() ? std::string("none") : out;
+  };
+  wait(60);
+  hotkeys_heard();
+  g_seen = Seen{};
+  inject_key(VK_CONTROL, 0x1D, true);
+  settle();
+  inject_key('J', 0x24, true);
+  settle();
+  inject_key('J', 0x24, false);
+  settle();
+  inject_key(VK_CONTROL, 0x1D, false);
+  settle();
+  wait(40);
+  const std::string ctrl_j = hotkeys_heard();
+  const int j_seen = g_seen.key_down['J'];
+  inject_key(VK_SHIFT, 0x2A, true);
+  settle();
+  inject_key('K', 0x25, true);
+  settle();
+  inject_key('K', 0x25, false);
+  settle();
+  inject_key(VK_SHIFT, 0x2A, false);
+  settle();
+  wait(40);
+  const std::string shift_k = hotkeys_heard();
+  check(bound_ctrl == GRACEUI_OK && ctrl_j == "Ctrl+J" && j_seen == 0 && shift_k == "none",
+        "pointer list: hotkeys with their modifiers under the mouse alone", "Ctrl+J: %s (the game saw J %d times); Shift+K: %s",
+        ctrl_j.c_str(), j_seen, shift_k.c_str());
+
+  // 11. A second list, which holds the mouse alone itself, while the first is the one named: each is clicked as its own.
+  std::uint64_t other_list = 0;
+  const bool other_made = mod.panel(GRACEUI_LAYER_PANEL, GRACEUI_ANCHOR_TOP_LEFT, 1300, 620, 200, 100,
+                                    GRACEUI_PANEL_TAKES_INPUT, other_list) == GRACEUI_OK;
+  constexpr char kShort[] = R"({"title":"Ferryman","rows":[{"id":"cross","label":"Cross over"},{"id":"stay","label":"Stay"}]})";
+  table->set_panel_list(mod.me, other_list, kShort, sizeof kShort - 1);
+  table->show_panel(mod.me, other_list);
+  wait(150);
+  request.panel = other_list;
+  request.wants = GRACEUI_WANT_MOUSE;
+  const bool other_held = hold();
+  wait(150);
+  heard();
+  float there[6] = {};
+  grace.get_list_box(other_list, "stay", there);
+  move(there[4], there[5]);
+  const GraceUiTestStanding its_light = grace.standing(other_list);
+  button(true);
+  wait(60);
+  button(false);
+  wait(80);
+  const std::string on_other = heard();
+  const std::string on_named = click("ferry");
+  const GraceUiTestStanding now_dark = grace.standing(other_list);
+  check(other_made && other_held && std::string(its_light.focused) == "stay" && on_other == "ANOTHER PANEL'S stay" &&
+            on_named == "row ferry" && now_dark.focused[0] == '\0',
+        "pointer list: two lists at once", "the holder's own: \"%s\" lit, a slow click: %s; the one named: %s, the first's \"%s\" "
+        "lit then", its_light.focused, on_other.c_str(), on_named.c_str(), now_dark.focused);
+  table->hide_panel(mod.me, other_list);
+
+  // 12. All of it in a game that gives the mouse's own motion, as raw input does, which moves the pointer in the frame and
+  // not by the window's messages (D232): this game's way.
+  game.read_raw_mouse(true);
+  request.panel = box;
+  request.wants = GRACEUI_WANT_KEYBOARD | GRACEUI_WANT_MOUSE | GRACEUI_WANT_PAD;
+  const bool held_raw = hold();
+  wait(150);
+  const auto glide = [&](float to_x, float to_y) {
+    for (int i = 0; i < 500; ++i) {
+      const GraceUiTestInput now = grace.input();
+      const float dx = to_x - static_cast<float>(now.imgui_mouse_x);
+      const float dy = to_y - static_cast<float>(now.imgui_mouse_y);
+      if (std::fabs(dx) < 2 && std::fabs(dy) < 2) {
+        wait(60);
+        return true;
+      }
+      const int steps = static_cast<int>(std::clamp(std::max(std::fabs(dx), std::fabs(dy)) / 3, 1.0f, 12.0f));
+      for (int k = 0; k < steps; ++k) {  // in small steps, which X makes no longer
+        inject_mouse(std::clamp(static_cast<LONG>(dx), -3L, 3L), std::clamp(static_cast<LONG>(dy), -3L, 3L), MOUSEEVENTF_MOVE);
+      }
+      tick(2);
+      Sleep(4);
+    }
+    return false;
+  };
+  float ferry_x = 0;
+  float ferry_y = 0;
+  at("ferry", ferry_x, ferry_y);
+  glide(700, 960);
+  const bool came = glide(ferry_x, ferry_y);
+  const GraceUiTestStanding lit_raw = grace.standing(stall);
+  heard();
+  inject_mouse(0, 0, MOUSEEVENTF_LEFTDOWN);
+  settle();
+  wait(40);
+  inject_mouse(0, 0, MOUSEEVENTF_LEFTUP);
+  settle();
+  wait(80);
+  const std::string clicked_raw = heard();
+  const bool went = glide(700, 960);
+  const GraceUiTestStanding dark_raw = grace.standing(stall);
+  inject_mouse(0, 0, MOUSEEVENTF_LEFTDOWN);
+  settle();
+  inject_mouse(0, 0, MOUSEEVENTF_LEFTUP);
+  settle();
+  wait(80);
+  const std::string box_raw = heard();
+  check(held_raw && came && went && std::string(lit_raw.focused) == "ferry" && clicked_raw == "row ferry" &&
+            dark_raw.focused[0] == '\0' && box_raw == "down, up",
+        "pointer list: by the mouse's own motion", "reached it (%s): \"%s\" lit; a click: %s; back over the box (%s): \"%s\" lit, a "
+        "click there: %s", came ? "yes" : "NO", lit_raw.focused, clicked_raw.c_str(), went ? "yes" : "NO", dark_raw.focused,
+        box_raw.c_str());
   table->release_input(mod.me);
 }
 

@@ -39,9 +39,9 @@ bool let_go(std::uint32_t generation);
 // Holder `generation` was just granted, and nothing of it has been told yet: a list's holder before it, which GraceUI's
 // thread may not have seen the end of, is told its end now, so that it comes before the new one's first events (D534).
 void superseded(std::uint32_t generation);
-// The holder whose events wait here next for the mod's poll, 0 for none: its other holders' events go before or after
-// them by their number.
-std::uint32_t waiting_of(GraceUiConsumer consumer, std::uint32_t owner) noexcept;
+// Of which holder what waits here next for the mod's poll is, none for nothing: its other holders' events go before or
+// after it by their number, and those of the same holder, for a list beside it (D549), by when they came.
+grace::input::Before waiting_of(GraceUiConsumer consumer, std::uint32_t owner) noexcept;
 // What waits for the mod's poll, written to `out`: GRACEUI_OK with an event, or GRACEUI_FULL with frame_length for a
 // buffer too small, and it waits on. False if nothing waits.
 bool take(GraceUiConsumer consumer, std::uint32_t owner, GraceUiEvent& out, GraceUiStatus& status) noexcept;
