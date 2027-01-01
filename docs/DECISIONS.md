@@ -1553,3 +1553,47 @@ back.
 
 **Owner's words.** "I couldn't find the buy button, and could not access sell menu." And, on asking: "actually don't ask
 for permission for anything."
+
+## G58
+
+**May GraceUI give the taps of a purchase, on the game's own page of goods?** · *Open since 2027-01-01 · Nothing is built
+before EldenNet's package 78 has shown what the game's page tells*
+
+**Question.** The owner wishes to buy from the floating screen. Since prealpha.25 its button leads into the game's own
+page, where the player buys by hand. EldenNet's plan for the rest (its
+`docs/ops/spikes/2026-12-28-a-key-for-the-player.md`, §11; Engine Support's ESG50) is one press of "Buy" for one piece: the light goes to the good, the good is chosen, the
+number 1 and a yes are accepted, and the page is left. That needs three keys GraceUI doesn't give, left, right and the
+one that goes back, and taps on a page of goods, which G56 and G57 left out.
+
+**Options.** (a) No: the button leads to the game's page, as now. (b) The three taps and the page of goods under the yes
+the player has given already, for answers and talks. (c) The three taps and the page of goods under a yes of their own,
+and only after the player has pressed the button themselves, by the rules below.
+
+**Recommendation.** (c), once package 78 has shown that the game's page tells which good is lit. A purchase spends runes
+and can't be undone in that save, so a yes to answers shouldn't stand for it.
+
+**The rules of (c).**
+
+- **A switch of its own** for each mod, off, beside the one for answers and talks. Its words say what can go wrong: the
+  wrong thing bought, the runes gone. Who leaves it off keeps the answers and the talks as they are.
+- **The tap says where it is.** One on a page of goods is marked so, and without the switch it is refused. Left, right
+  and back are taken with that mark alone. Back may not be Escape, which opens the game's own menu.
+- **The player's own press first.** GraceUI sees the press of "Buy" itself, on the button of its own list. The marked
+  taps are taken for 20 seconds after it and no longer, and three of them may choose: the good, its number, and a yes.
+  Without such a press none is taken, whatever the mod asks: not by a fault of the mod's, and not by what a model wrote.
+- **Whatever ends one tap early ends them all**: a key of the player's, danger, a load, the game's window left. The next
+  takes a new press of the button.
+- The rest is G56's: one tap at a time, never held, the player's own keys held back around one that chooses, a line in
+  the log for each.
+
+**What GraceUI cannot promise.** That the lit good is the one the player meant. That is the mod's, and EldenNet's one
+rule for it is that the game itself says so.
+
+**What it does not cover.** Selling, several pieces at once, and buying by speaking: each is a question of its own.
+
+**What each answer changes.** (a) nothing. (b) and (c) a new ABI minor with a cap, the header's sentence "never tap on a
+page of goods", and this project's rule on what GraceUI may put into the game's input; (c) a second switch on the
+Installed mods page too.
+
+**Follows from.** The owner's words of 2027-01-01 ("I couldn't find the buy button, and could not access sell menu");
+EldenNet's O286 with its note of that day; G56, G57; D530, D541, D542.
