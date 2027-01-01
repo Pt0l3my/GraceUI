@@ -1634,6 +1634,16 @@ Direct3D 12 they always copy the picture in the middle of the frame, because its
 - **(d) (b) now, and (c) by steps**: first a trial that listens to the two functions, draws nothing with them and writes in
   the log what the game does with its depth; then, if that says it can be done, the real thing. (b) stays for whoever
   has no depth picture.
+- **(e) A thing of the game's own.** The owner, 2027-01-01: "is it not possible to place it as an object in 3D so then the
+  game would naturally render it as an object instead of UI?" Two ways lead there. *The game draws it*: a model and its
+  picture among the game's files, put into the world by the game's own code and given a new picture with every line lit.
+  That is writing to the game and calling its code, which this project does not do (EldenNet is read-only, O65; GraceUI's
+  invariants), with files of the game's changed besides. *GraceUI draws it in the middle of the game's picture*, before
+  the game has finished it: then the graphics card itself hides what lies behind. That needs to know the game's depth and
+  the picture it is drawing into, so the two functions of (c) and at least one more. Either way the letters go through
+  all the game does to its picture afterwards: its smoothing over time, which blurs fine letters, its fog, light and
+  colours, and an upscaler's enlarging. (c) gives the same covering with the screen drawn last, so that its words stay
+  crisp.
 
 **Recommendation.** (d). Only the depth picture gives what the owner asks for; whether this game's can be had is a fact
 nobody here knows, and the trial finds it out without touching a picture on the display.
