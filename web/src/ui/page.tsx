@@ -28,6 +28,7 @@ import {
   toggleAdvanced, toggleSection,
 } from "./view-state.ts";
 import type { PageMaster } from "../protocol.ts";
+import type { WindowAnswer } from "./asked.ts";
 import { ActionChoice, ChoicesAhead } from "./choose.tsx";
 import { PlaceDialog, placeWhy } from "./place.tsx";
 import { ConfirmDialog, Modal } from "./modal.tsx";
@@ -266,6 +267,16 @@ function carriedBy(action: PageAction, row: string | null, value?: string, confi
            ...(value !== undefined ? { value } : {}), ...(value !== undefined && confirmed ? { confirm: true } : {}) };
 }
 
+/** What the window an action chose from shows of the space's answer (D531); null: the same is under way already. */
+function windowAnswer(answer: Answer | null, confirmed: boolean): WindowAnswer {
+  if (answer?.ok === true) {
+    return { taken: true };
+  }
+  const said: Answer = answer ?? { ok: false, error: "busy" };
+  const asks = !said.ok && said.error === "confirm_required" && !confirmed;
+  return { taken: false, words: asks && !said.ok ? said.detail ?? "Use it here?" : refusalWords(said), asks };
+}
+
 /** Why an action about the chosen row takes no press while none is (D503), as in game. */
 const NO_ROW = "Choose one in the list first.";
 
@@ -275,26 +286,32 @@ function SectionCard({ space, page, section }: { space: string; page: Page; sect
   const inert = greyed.words(greyed.page) !== null;
   const silent = useSaysNothing(space, page, section);
   const row = useContext(FollowContext).key;
-  const [asking, setAsking] = useState<{ action: PageAction; value?: string } | null>(null);
+  const [asking, setAsking] = useState<{ action: PageAction } | null>(null);
   const [choosing, setChoosing] = useState<PageAction | null>(null);  // (D502)
   const [placing, setPlacing] = useState<PageAction | null>(null);    // (D506)
   const [refusal, setRefusal] = useState<string | null>(null);
   const status = sectionStatus(useLiveTopic(space, section.status?.topic), section.status?.field);
   const actions = section.actions ?? [];
   const running = useRunning(session);
-  const act = async (action: PageAction, value?: string, confirmed = false) => {
+  const act = async (action: PageAction) => {
     setRefusal(null);
-    const answer = await running.during(space, section.id, action, carriedBy(action, row, value, confirmed));
+    const answer = await running.during(space, section.id, action, carriedBy(action, row));
     if (answer === null) {
       return;
     }
-    if (!answer.ok && answer.error === "confirm_required" && value !== undefined && !confirmed) {
-      setAsking({ action: { ...action, confirm: answer.detail ?? "Use it here?", confirm_after_ms: 0 }, value });
-    } else if (!answer.ok) {
+    if (!answer.ok) {
       setRefusal(refusalWords(answer));
     } else {
       opened(session, space, page.id, action);
     }
+  };
+  const sendChoice = async (action: PageAction, value: string, confirmed: boolean) => {
+    setRefusal(null);
+    const answer = await running.during(space, section.id, action, carriedBy(action, row, value, confirmed));
+    if (answer?.ok === true) {
+      opened(session, space, page.id, action);
+    }
+    return windowAnswer(answer, confirmed);
   };
   const collapsed = isCollapsed(space, page.id, section);
   const headId = domId("sect-head", space, page.id, section.id);
@@ -362,10 +379,10 @@ function SectionCard({ space, page, section }: { space: string; page: Page; sect
       </div>
       {!flow && refused}
       <ConfirmDialog space={space} action={asking?.action ?? null} onClose={() => setAsking(null)}
-                     onConfirm={(a) => void act(a, asking?.value, true)} />
+                     onConfirm={(a) => void act(a)} />
       <ChoicesAhead space={space} from={actions.map((a) => a.choices_from)} />
-      <ActionChoice space={space} action={choosing} onClose={() => setChoosing(null)}
-                    onPick={(a, value) => { setRefusal(null); void act(a, value); }} />
+      <ActionChoice space={space} action={choosing} onClose={() => setChoosing(null)} onLate={setRefusal}
+                    onSend={sendChoice} />
       <PlaceDialog space={space} action={placing} onClose={() => setPlacing(null)} />
       {section.description !== undefined && <p class="card__desc">{section.description}</p>}
       {!collapsed && (
@@ -642,7 +659,7 @@ function MasterList({ space, page, master, body, current, coming, paged }: {
 export function PageView() {
   const session = useSession();
   const [helpOpen, setHelpOpen] = useState(false);
-  const [confirming, setConfirming] = useState<{ action: PageAction; value?: string } | null>(null);
+  const [confirming, setConfirming] = useState<{ action: PageAction } | null>(null);
   const [choosing, setChoosing] = useState<PageAction | null>(null);  // (D502)
   const [placing, setPlacing] = useState<PageAction | null>(null);    // (D506)
   const running = useRunning(session);
@@ -837,21 +854,28 @@ export function PageView() {
   const panelId = domId("panel", space, page.id);
   const whyNot = (action: PageAction) =>
     action.key !== undefined && follow.key === null ? NO_ROW : placeWhy(session, space, action);
-  const run = async (action: PageAction, confirmed: boolean, value?: string) => {
+  const run = async (action: PageAction, confirmed: boolean) => {
     setNotice(null);
     const answer = action.state !== undefined ? await session.command(space, action.command, { on: true })  // D410
-      : await running.during(space, page.id, action, carriedBy(action, follow.key, value, confirmed));
+      : await running.during(space, page.id, action, carriedBy(action, follow.key));
     if (answer === null) {
       return;
     }
     if (!answer.ok && answer.error === "confirm_required" && !confirmed) {
-      setConfirming(value === undefined ? { action }
-        : { action: { ...action, confirm: answer.detail ?? "Use it here?", confirm_after_ms: 0 }, value });
+      setConfirming({ action });
     } else if (!answer.ok) {
       setNotice({ page: page.id, text: refusalWords(answer) });
     } else {
       opened(session, space, page.id, action);
     }
+  };
+  const sendChoice = async (action: PageAction, value: string, confirmed: boolean) => {
+    setNotice(null);
+    const answer = await running.during(space, page.id, action, carriedBy(action, follow.key, value, confirmed));
+    if (answer?.ok === true) {
+      opened(session, space, page.id, action);
+    }
+    return windowAnswer(answer, confirmed);
   };
   return (
     <LivePage.Provider value={page.live === true}>
@@ -979,12 +1003,12 @@ export function PageView() {
       </div>
       <HelpDialog space={space} page={page} open={helpOpen} onClose={() => setHelpOpen(false)} />
       <ConfirmDialog space={space} action={confirming?.action ?? null} onClose={() => setConfirming(null)}
-                     onConfirm={(action) => void run(action, true, confirming?.value)} />
+                     onConfirm={(action) => void run(action, true)} />
       <ChoicesAhead space={space} from={(page.actions ?? []).map((a) => a.choices_from)} />
       <PlaceDialog space={space} action={placing} onClose={() => setPlacing(null)} />
       <FollowContext.Provider value={follow}>
         <ActionChoice space={space} action={choosing} onClose={() => setChoosing(null)}
-                      onPick={(action, value) => void run(action, false, value)} />
+                      onLate={(words) => setNotice({ page: page.id, text: words })} onSend={sendChoice} />
       </FollowContext.Provider>
     </main>
     </FlowContext.Provider>

@@ -3011,6 +3011,11 @@ ol.doc__list {
   cursor: pointer;
 }
 
+/* What was chosen is under way or asked about (D531): nothing in the list answers the mouse. */
+.choose__list[aria-disabled="true"] .choose__row {
+  pointer-events: none;
+}
+
 .choose__row:has(:checked) {
   background-color: var(--tint-select);
   border-left-color: var(--gold);

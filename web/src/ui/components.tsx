@@ -16,7 +16,8 @@ import { GreyedContext, MapChoiceContext, ScopeContext, useSession, useTopicHere
 import { Chevron, SwitchWord, Warning } from "./icons.tsx";
 import { CaptureDialog } from "./capture.tsx";
 import { ChoicesAhead, ChooseDialog } from "./choose.tsx";
-import { WordsDialog, type WordsAnswer } from "./words.tsx";
+import { WordsDialog } from "./words.tsx";
+import type { WindowAnswer } from "./asked.ts";
 import { ConfirmDialog } from "./modal.tsx";
 import { FilterBar, barName, useFilterBar } from "./filter-bar.tsx";
 import { LivePage, countHeld, holdsNow, liveMode, released } from "./live.ts";
@@ -514,7 +515,7 @@ function Table({ space, block, body, empty, paged, own, barKey }: {
   const underWay = useUnderWay();  // each row's own command, which takes no second press until its answer (D501)
   const [refusal, setRefusal] = useState<string | null>(null);
   // A row action asking first: a destructive one's second press, or the space's question before a move (D209).
-  const [asking, setAsking] = useState<{ action: RowAction; row: JsonObject; value?: string | number } | null>(null);
+  const [asking, setAsking] = useState<{ action: RowAction; row: JsonObject } | null>(null);
   const [capturing, setCapturing] = useState<{ action: RowAction; row: JsonObject } | null>(null);
   const [choosing, setChoosing] = useState<{ action: RowAction; row: JsonObject } | null>(null);  // (D502)
   const [wording, setWording] = useState<{ action: RowAction; row: JsonObject } | null>(null);  // (D511)
@@ -619,23 +620,23 @@ function Table({ space, block, body, empty, paged, own, barKey }: {
       line?.querySelector<HTMLElement>(".table__drawer-toggle")?.focus({ preventScroll: true });
     });
   };
-  const act = async (a: RowAction, row: JsonObject, confirmed: boolean, value?: string | number) => {
+  const act = async (a: RowAction, row: JsonObject, confirmed: boolean) => {
     const name = row[a.key];
     const own = `${a.id}/${String(name)}`;
     if (!named(name) || underWay.has(own) || inert) {
       return;
     }
-    if (a.capture !== undefined && value === undefined) {
+    if (a.capture !== undefined) {
       setRefusal(null);
       setCapturing({ action: a, row });  // a key or a pad chord first (D209)
       return;
     }
-    if (a.words !== undefined && value === undefined) {
+    if (a.words !== undefined) {
       setRefusal(null);
       setWording({ action: a, row });  // one of the row's texts changed first (D511)
       return;
     }
-    if (a.choices_from !== undefined && value === undefined) {
+    if (a.choices_from !== undefined) {
       setRefusal(null);
       setChoosing({ action: a, row });  // one of a topic's choices first (D502)
       return;
@@ -646,23 +647,17 @@ function Table({ space, block, body, empty, paged, own, barKey }: {
     }
     setRefusal(null);
     const args: JsonObject = { [a.key]: name };
-    if (value !== undefined) {
-      args.value = value;
-    }
-    if (a.tone === "destructive" || (value !== undefined && confirmed)) {
+    if (a.tone === "destructive") {
       args.confirm = true;
     }
     const answer = await underWay.until(own, session.command(space, a.command, args));
-    if (!answer.ok && answer.error === "confirm_required" && value !== undefined && !confirmed) {
-      // The space asks first (another hotkey has it, D208): its words, then the same again with "confirm".
-      // Its own question, not the action's: no wait, as in game (D274).
-      setAsking({ action: { ...a, confirm: answer.detail ?? "Use it here?", confirm_after_ms: 0 }, row, value });
-    } else if (!answer.ok) {
+    if (!answer.ok) {
       setRefusal(refusalWords(answer));
     }
   };
-  // The words of a row, changed in a window that waits for the answer (D511).
-  const reword = async (a: RowAction, row: JsonObject, value: string, confirmed: boolean): Promise<WordsAnswer> => {
+  // What a window asked for first, a key, a choice or the row's words: it waits for the answer (D209, D502, D511, D531).
+  // A space that asks first (another hotkey has it, D208) has its words there, then the same again with "confirm".
+  const send = async (a: RowAction, row: JsonObject, value: string | number, confirmed: boolean): Promise<WindowAnswer> => {
     const own = `${a.id}/${String(row[a.key])}`;
     const args: JsonObject = { [a.key]: row[a.key] ?? null, value };
     if (confirmed) {
@@ -673,7 +668,7 @@ function Table({ space, block, body, empty, paged, own, barKey }: {
       return { taken: true };
     }
     const asks = answer.error === "confirm_required" && !confirmed;
-    return { taken: false, words: asks ? answer.detail ?? "Change it?" : refusalWords(answer), asks };
+    return { taken: false, words: asks ? answer.detail ?? "Use it here?" : refusalWords(answer), asks };
   };
   // A slow command's button reads "Working…" until its answer (D466).
   const working = (a: RowAction, row: JsonObject) => session.slow(space, a.command) &&
@@ -882,31 +877,27 @@ function Table({ space, block, body, empty, paged, own, barKey }: {
                      onConfirm={(a) => {
                        const row = asking?.row;
                        if (row) {
-                         void act(a, row, true, asking?.value);
+                         void act(a, row, true);
                        }
                      }} />
       <CaptureDialog space={space} id={capturing?.action.id ?? "none"} kind={capturing?.action.capture ?? null}
                      title={capturing ? captureTitle(capturing.action, capturing.row, columns) : ""}
-                     onClose={() => setCapturing(null)}
-                     onPick={(value) => {
-                       const held = capturing;
-                       setCapturing(null);
-                       if (held) {
-                         void act(held.action, held.row, false, value);
-                       }
-                     }} />
+                     onClose={() => setCapturing(null)} onLate={setRefusal}
+                     onSend={(value, confirmed) => capturing === null ? Promise.resolve({ taken: true })
+                       : send(capturing.action, capturing.row, value, confirmed)} />
       <ChoicesAhead space={space} from={actions.map((a) => a.choices_from)} />
       <ChooseDialog space={space} id={choosing?.action.id ?? "none"} topic={choosing?.action.choices_from ?? null}
                     title={choosing ? captureTitle(choosing.action, choosing.row, columns) : ""}
                     inUse={text(choosing?.row[choosing.action.chosen ?? ""]) ?? ""}
-                    onClose={() => setChoosing(null)}
-                    onPick={(value) => choosing && void act(choosing.action, choosing.row, false, value)} />
+                    onClose={() => setChoosing(null)} onLate={setRefusal}
+                    onSend={(value, confirmed) => choosing === null ? Promise.resolve({ taken: true })
+                      : send(choosing.action, choosing.row, value, confirmed)} />
       <WordsDialog space={space} id={wording?.action.id ?? "none"} field={wording?.action.words ?? null}
                    title={wording ? wordsTitle(wording.action, wording.row, columns) : ""}
                    text={text(wording?.row[wording.action.words?.member ?? ""]) ?? ""}
-                   onClose={() => setWording(null)}
+                   onClose={() => setWording(null)} onLate={setRefusal}
                    onSend={(value, confirmed) => wording === null ? Promise.resolve({ taken: true })
-                     : reword(wording.action, wording.row, value, confirmed)} />
+                     : send(wording.action, wording.row, value, confirmed)} />
     </>
   );
 }

@@ -617,16 +617,31 @@ describe("the browser view, built", { skip: built ? false : "build dist/ first (
       await rows.nth(2).locator("[data-row-action='key']").click();
       await field.waitFor();
       await field.press("T");
-      await page.locator("dialog.modal[open] [data-confirm]").waitFor();
-      assert.match((await page.locator("dialog.modal[open] .prose").textContent()) ?? "",
+      const yes = page.locator("dialog.modal[open] [data-capture-yes]");
+      await yes.waitFor();
+      assert.match((await page.locator("dialog.modal[open] [data-said]").textContent()) ?? "",
                    /T is Demo space's Trim the wick\. Use it here/);
-      await page.locator("dialog.modal[open] [data-confirm]").click();
+      assert.equal(await field.textContent(), "T");
+      assert.equal(await page.evaluate(() => document.activeElement?.hasAttribute("data-capture-yes")), true);
+      await yes.click();
       for (let i = 0; i < 20 && sent().length < 4; ++i) {
         await page.waitForTimeout(50);
       }
       assert.deepEqual(sent()[1]?.args, { id: "tide-charts/tide-table", value: "Ctrl+T" });
       assert.deepEqual(sent()[2]?.args, { id: "tide-charts/tide-table", value: "T" });
       assert.deepEqual(sent()[3]?.args, { id: "tide-charts/tide-table", value: "T", confirm: true });
+      await page.waitForFunction(() => document.querySelector("dialog.modal[open]") === null);
+      // A key refused is told in the window, which waits for another (D531).
+      host.refuse.set("hotkeys.key", "not_now");
+      await rows.nth(2).locator("[data-row-action='key']").click();
+      await field.waitFor();
+      await field.press("F8");
+      await page.locator("dialog.modal[open] .row__refusal[data-said]").waitFor();
+      assert.deepEqual(await accessibilityProblems(page), []);
+      host.refuse.delete("hotkeys.key");
+      await page.keyboard.press("F7");  // the field has the keys again
+      await page.waitForFunction(() => document.querySelector("dialog.modal[open]") === null);
+      assert.deepEqual(sent().slice(4).map((f) => (f.args as { value: string }).value), ["F8", "F7"]);
       // A pad chord from two pickers; the same button twice is refused in words; no pad chord sends 0.
       const chords = () => host.received.filter((f) => f.t === "cmd" && f.name === "hotkeys.chord");
       await rows.nth(3).locator("[data-row-action='chord']").click();

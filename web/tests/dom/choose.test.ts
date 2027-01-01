@@ -74,15 +74,31 @@ describe("a window to choose from, and the drop zone (§3.8, D502, D504)",
       assert.deepEqual(await found(), ["*green", "red", "smoke", "storm"]);  // green, still in use, is among them
       await page.keyboard.press("ArrowDown");
       assert.deepEqual(await found(), ["green", "*red", "smoke", "storm"]);
-      // The space asks first: its words, then the same again with confirm; a refusal's words under the button.
+      // The space asks first, in the window: its words, the list held still, then the same again with confirm; refused,
+      // it says so there and the choice stands (D531).
+      const ok = page.locator("dialog[open] [data-choose='ok']");
+      const said = page.locator("dialog[open] [data-said]");
       host.refuse.set("lantern.glass", "confirm_required");
       await page.keyboard.press("Enter");
-      await page.locator("[data-confirm='glass']").waitFor();
+      await said.waitFor();
+      assert.equal(await ok.textContent(), "Yes");
+      await page.keyboard.press("ArrowDown");
+      await page.locator("[data-choice='smoke']").click({ force: true });
+      assert.deepEqual(await found(), ["green", "*red", "smoke", "storm"]);
       host.refuse.set("lantern.glass", "not_now");
-      await page.locator("[data-confirm='glass']").click();
-      await page.locator("[data-section='burning'] .row__refusal").waitFor();
+      await ok.click();
+      await page.locator("dialog[open] .row__refusal").waitFor();
+      assert.match((await said.textContent()) ?? "", /Not possible right now/);
+      assert.equal(await ok.textContent(), "OK");
+      assert.deepEqual(await found(), ["green", "*red", "smoke", "storm"]);
+      assert.deepEqual(await lowContrast(page), []);
+      assert.deepEqual(await accessibilityProblems(page), []);
       assert.deepEqual(glasses().slice(1), [{ id: "harbour-mouth", value: "red" },
                                             { id: "harbour-mouth", value: "red", confirm: true }]);
+      await page.locator("[data-choice='smoke']").click();  // another: what was said was of the one before it
+      assert.equal(await said.count(), 0);
+      await page.keyboard.press("Escape");
+      await closed(page);
       host.refuse.delete("lantern.glass");
       // Nothing found: said so, and OK waits, which says why.
       await open();
@@ -93,6 +109,44 @@ describe("a window to choose from, and the drop zone (§3.8, D502, D504)",
       assert.equal(glasses().length, 3);
       assert.deepEqual(problems, []);
       assert.deepEqual(await violations(page), []);
+    } finally {
+      await close();
+    }
+  });
+
+  test("the window stays while its space is at work; left meanwhile, a refusal is told at its button (D531)", async () => {
+    const { page, problems, close } = await fresh();
+    try {
+      await openFromRail(page, "records", "demo.lamps");
+      const choose = async (value: string) => {
+        await page.locator("[data-section-action='glass']").click();
+        await page.locator(`[data-choice='${value}']`).click();
+        await page.locator("[data-choose='ok']").click();
+        await page.waitForFunction(() => document.querySelector("dialog[open] [data-choose='ok']")?.textContent === "One moment…");
+      };
+      let done = () => {};
+      const work = () => host.working.set("lantern.glass", new Promise<void>((r) => {
+        done = r;
+      }));
+      work();
+      await choose("clear");
+      await page.locator("[data-choose='ok']").click({ force: true });  // once is enough
+      await page.locator("[data-choice='red']").click({ force: true });
+      assert.equal(await page.locator("[data-choice='clear'] input").evaluate((i: HTMLInputElement) => i.checked), true);
+      done();
+      await closed(page);
+      assert.deepEqual(glasses(), [{ id: "harbour-mouth", value: "clear" }]);
+      // Left while it is at work, and refused after: said where the action is, for the window is gone.
+      work();
+      host.refuse.set("lantern.glass", "not_now");
+      await choose("red");
+      await page.keyboard.press("Escape");
+      await closed(page);
+      assert.equal(await page.locator("[data-section='burning'] .row__refusal").count(), 0);
+      done();
+      await page.locator("[data-section='burning'] .row__refusal").waitFor();
+      assert.equal(glasses().length, 2);
+      assert.deepEqual(problems, []);
     } finally {
       await close();
     }

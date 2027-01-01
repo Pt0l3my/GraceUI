@@ -434,7 +434,13 @@ export async function startHost(root: string, data: FixtureSpaceData[], at = 0):
         } else if (frame.t === "cmd" && space && typeof frame.name === "string") {
           const forced = refuse.get(frame.name);
           if (forced) {
-            send({ v: 1, t: "result", space: space.id, id: frame.id, error: forced });
+            const refused = () => send({ v: 1, t: "result", space: space.id, id: frame.id, error: forced });
+            const first = working.get(frame.name);
+            if (first !== undefined) {
+              void first.then(refused);
+            } else {
+              refused();
+            }
             continue;
           }
           const outcome = space.handle(frame.name, (frame.args ?? {}) as JsonObject);
