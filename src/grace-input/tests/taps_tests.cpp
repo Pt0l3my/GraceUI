@@ -41,6 +41,7 @@ struct Game {
   int w_reads = 0;
   int ended = 0;
   EndedTap last;
+  std::uint64_t press = 0;  // the player's press of a list's button that is open (GoodsPass)
 
   bool player() const { return mouse.given() != 0 || pads.given() || keys_given; }
   bool keys_given = false;
@@ -65,7 +66,7 @@ struct Game {
     for (const std::uint8_t key : state) {
       keys_given = keys_given || key != 0;
     }
-    if (taps.filter(state, capture, mouse.given() != 0 || pads.given(), now, last)) {
+    if (taps.filter(state, capture, mouse.given() != 0 || pads.given(), now, last, press)) {
       ++ended;
       if (decides(last.tap)) {
         capture.end_hold_back(last.owner, now);
@@ -84,9 +85,9 @@ struct Game {
     }
   }
 
-  TapAnswer ask(Tap tap, Key key, std::uint16_t owner = kMod) {
+  TapAnswer ask(Tap tap, Key key, std::uint16_t owner = kMod, std::uint64_t by = 0) {
     std::uint32_t serial = 0;
-    const TapAnswer answer = taps.ask(owner, tap, key, capture, player(), now, serial);
+    const TapAnswer answer = taps.ask(owner, tap, key, capture, player(), now, serial, by);
     if (answer == TapAnswer::taken && decides(tap)) {
       capture.extend_hold_back(owner, now + kTapWaitMs + kTapMostMs);
     }
@@ -603,42 +604,53 @@ TEST_CASE("A page of goods goes by the player's own press alone: thirty seconds,
   using grace::input::GoodsPass;
   using grace::input::kGoodsMs;
   GoodsPass pass;
-  CHECK_FALSE(pass.open());
-  CHECK_FALSE(pass.goes_for(kMod, 1000));
-  CHECK_FALSE(pass.take_choice(kMod, 1000));
-  pass.give_back(kMod);  // nothing to give back to
-  CHECK_FALSE(pass.open());
+  CHECK(pass.press() == 0);
+  CHECK(pass.press_for(kMod, 1000) == 0);
+  CHECK_FALSE(pass.take_choice(0, 1000));
+  pass.give_back(0);  // nothing to give back to
+  CHECK(pass.press() == 0);
 
   pass.pressed(kMod, 1000);
-  CHECK(pass.goes_for(kMod, 1000));
-  CHECK_FALSE(pass.goes_for(kMod + 1, 1000));
-  CHECK_FALSE(pass.take_choice(kMod + 1, 1000));
-  CHECK(pass.goes_for(kMod, 1000 + kGoodsMs - 1));
-  CHECK_FALSE(pass.goes_for(kMod, 1000 + kGoodsMs));
-  CHECK_FALSE(pass.take_choice(kMod, 1000 + kGoodsMs));
+  const std::uint64_t first = pass.press_for(kMod, 1000);
+  CHECK(first != 0);
+  CHECK(pass.press() == first);
+  CHECK(pass.press_for(kMod + 1, 1000) == 0);
+  CHECK(pass.press_for(kMod, 1000 + kGoodsMs - 1) == first);
+  CHECK(pass.press_for(kMod, 1000 + kGoodsMs) == 0);
+  CHECK(pass.press() == first);  // past its time, and still told from another
+  CHECK_FALSE(pass.take_choice(first, 1000 + kGoodsMs));
 
   // Two choices and no third; one that was asked for and not taken is given back, and never makes three of two.
-  CHECK(pass.take_choice(kMod, 2000));
-  pass.give_back(kMod);
-  pass.give_back(kMod);
-  CHECK(pass.take_choice(kMod, 2000));
-  CHECK(pass.take_choice(kMod, 2000));
-  CHECK_FALSE(pass.take_choice(kMod, 2000));
-  CHECK(pass.goes_for(kMod, 2000));  // the way off the page still goes
+  CHECK(pass.take_choice(first, 2000));
+  CHECK(pass.press() == first);
+  pass.give_back(first);
+  pass.give_back(first);
+  CHECK(pass.take_choice(first, 2000));
+  CHECK(pass.take_choice(first, 2000));
+  CHECK_FALSE(pass.take_choice(first, 2000));
+  CHECK(pass.press_for(kMod, 2000) == first);  // the way off the page still goes
 
-  // Another press is another piece; another mod's press ends the first one's; and closing closes only whose it is.
-  pass.pressed(kMod, 3000);
-  CHECK(pass.take_choice(kMod, 3000));
+  // Another press is another piece, in the same millisecond too: nothing of the first goes for it, or is given back to it.
+  pass.pressed(kMod, 1000);
+  const std::uint64_t second = pass.press();
+  CHECK(second != first);
+  CHECK_FALSE(pass.take_choice(first, 2000));
+  CHECK(pass.take_choice(second, 2000));
+  CHECK(pass.take_choice(second, 2000));
+  pass.give_back(first);
+  CHECK_FALSE(pass.take_choice(second, 2000));
+
+  // Another mod's press ends it; and closing closes only whose it is.
   pass.close(kMod + 1);
-  CHECK(pass.goes_for(kMod, 3000));
+  CHECK(pass.press() == second);
   pass.pressed(kMod + 1, 4000);
-  CHECK_FALSE(pass.goes_for(kMod, 4000));
-  CHECK(pass.goes_for(kMod + 1, 4000));
+  CHECK(pass.press_for(kMod, 4000) == 0);
+  CHECK(pass.press_for(kMod + 1, 4000) != 0);
   pass.close(0);
-  CHECK_FALSE(pass.open());
+  CHECK(pass.press() == 0);
   pass.pressed(0, 5000);
   pass.pressed(grace::input::kTapOwners, 5000);
-  CHECK_FALSE(pass.open());
+  CHECK(pass.press() == 0);
 }
 
 TEST_CASE("Choices asked for by many threads at once are two and no more, and a press that closes stays closed") {
@@ -646,12 +658,13 @@ TEST_CASE("Choices asked for by many threads at once are two and no more, and a 
   for (int round = 0; round < 200; ++round) {
     GoodsPass pass;
     pass.pressed(kMod, 1000);
+    const std::uint64_t press = pass.press();
     std::atomic<int> taken{0};
     std::vector<std::thread> threads;
     for (int i = 0; i < 4; ++i) {
       threads.emplace_back([&] {
         for (int k = 0; k < 20; ++k) {
-          taken += pass.take_choice(kMod, 1000) ? 1 : 0;
+          taken += pass.take_choice(press, 1000) ? 1 : 0;
         }
       });
     }
@@ -660,10 +673,64 @@ TEST_CASE("Choices asked for by many threads at once are two and no more, and a 
     }
     CHECK(taken.load() == 2);
     std::thread closes([&] { pass.close(0); });
-    pass.give_back(kMod);
+    pass.give_back(press);
     closes.join();
-    CHECK_FALSE(pass.open());
+    CHECK(pass.press() == 0);
   }
+}
+
+TEST_CASE("A tap on a page of goods ends with the press it goes by, before it is shown or while it is (D556)") {
+  for (const int reads_before : {0, 1, 3}) {
+    CAPTURE(reads_before);
+    Game game;
+    game.press = 77;
+    game.read();
+    REQUIRE(game.capture.hold_back(kMod, game.now));
+    REQUIRE(game.ask(Tap::choose, kE, kMod, 77) == TapAnswer::taken);
+    for (int i = 0; i < reads_before; ++i) {
+      game.read();
+    }
+    game.chosen = -1;
+    game.press = reads_before == 1 ? 78 : 0;  // closed, or another press is open
+    game.read();
+    CHECK(game.last.end == TapEnd::stopped);
+    CHECK_FALSE(game.was_e);
+    for (int i = 0; i < 10; ++i) {
+      game.read();
+    }
+    CHECK(game.chosen == -1);
+  }
+  // What the player gives closes the press in the same read: the end names them, not a stop, shown already or not.
+  for (const int reads_before : {0, 3}) {
+    CAPTURE(reads_before);
+    Game game;
+    game.press = 77;
+    game.read();
+    REQUIRE(game.ask(Tap::down, kDown, kMod, 77) == TapAnswer::taken);
+    for (int i = 0; i < reads_before; ++i) {
+      game.read();
+    }
+    game.real.set(kW);
+    game.press = 0;
+    game.read();
+    CHECK(game.last.end == TapEnd::player);
+    CHECK_FALSE(game.was_down);
+  }
+  // One for a list knows of no press, and one whose press goes on is given.
+  Game game;
+  game.read();
+  REQUIRE(game.ask(Tap::down, kDown) == TapAnswer::taken);
+  for (int i = 0; i < 10; ++i) {
+    game.read();
+  }
+  CHECK(game.last.end == TapEnd::given);
+  game.press = 5;
+  REQUIRE(game.ask(Tap::right, kE, kMod, 5) == TapAnswer::taken);
+  for (int i = 0; i < 10; ++i) {
+    game.read();
+  }
+  CHECK(game.last.end == TapEnd::given);
+  CHECK(game.last.tap == Tap::right);
 }
 
 TEST_CASE("The taps of a page of goods are told as themselves, and the one that leaves it goes by the choice's rules") {

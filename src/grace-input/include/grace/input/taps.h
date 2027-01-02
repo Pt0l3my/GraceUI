@@ -91,18 +91,27 @@ class GoodsPass {
   GoodsPass(const GoodsPass&) = delete;
   GoodsPass& operator=(const GoodsPass&) = delete;
 
-  void pressed(std::uint16_t owner, std::int64_t now_ms) noexcept;  // by the player: whoever's went before is over
-  void close(std::uint16_t owner) noexcept;                         // 0: whoever's
-  bool open() const noexcept { return word_.load(std::memory_order_acquire) != 0; }
-  bool goes_for(std::uint16_t owner, std::int64_t now_ms) const noexcept;
-  // One of the choices, taken before the tap is asked for, and given back if it wasn't taken.
-  bool take_choice(std::uint16_t owner, std::int64_t now_ms) noexcept;
-  void give_back(std::uint16_t owner) noexcept;
+  // By the player, on one thread: whoever's went before is over.
+  void pressed(std::uint16_t owner, std::int64_t now_ms) noexcept;
+  void close(std::uint16_t owner) noexcept;  // 0: whoever's
+  // The press that is open now, told from every other; 0 for none. One that is past its time is still that press: a tap
+  // that it went for is shown to its end.
+  std::uint64_t press() const noexcept { return press_of(word_.load(std::memory_order_seq_cst)); }
+  std::uint64_t press_for(std::uint16_t owner, std::int64_t now_ms) const noexcept;  // ... that goes for `owner` now
+  // One of `press`'s choices, taken before the tap is asked for, and given back to it if the tap wasn't taken.
+  bool take_choice(std::uint64_t press, std::int64_t now_ms) noexcept;
+  void give_back(std::uint64_t press) noexcept;
 
  private:
   static constexpr int kChoicesAt = 48;
   static constexpr int kOwnerAt = 52;
-  std::atomic<std::uint64_t> word_{0};  // until when 48 bits, the choices left 4, whose it is 6; 0: none
+  static constexpr int kCountAt = 58;
+  static constexpr std::uint64_t kUntil = (std::uint64_t{1} << kChoicesAt) - 1;
+  static constexpr std::uint64_t kChoices = std::uint64_t{0xF} << kChoicesAt;
+  static constexpr std::uint64_t press_of(std::uint64_t word) noexcept { return word & ~kChoices; }
+
+  std::atomic<std::uint64_t> word_{0};  // until when 48 bits, the choices left 4, whose it is 6, a count 6; 0: none
+  std::uint32_t count_ = 0;             // pressed()'s thread alone
 };
 
 class ListTaps {
@@ -115,15 +124,16 @@ class ListTaps {
   static bool covered(const Capture& capture, std::uint16_t owner) noexcept;
 
   // Asks for one tap of `key`. `player`: something of the player's reached the game at its last reads. `serial` is its
-  // number, for its end, never 0. Any thread; it never waits.
+  // number, for its end, never 0. `press`: of a tap on a page of goods, the player's press that it goes by (GoodsPass);
+  // such a tap is stopped by the first read that finds another open, or none. Any thread; it never waits.
   TapAnswer ask(std::uint16_t owner, Tap tap, Key key, const Capture& capture, bool player, std::int64_t now_ms,
-                std::uint32_t& serial) noexcept;
+                std::uint32_t& serial, std::uint64_t press = 0) noexcept;
 
   // One read of the keyboard, after the ledger's: `state` as the game would get it, with the tap put in while it is
-  // shown. `others`: a mouse button or a pad's control of the player's reaches the game. Answers true when this read
-  // ended a tap, told in `ended`.
-  bool filter(std::uint8_t (&state)[256], const Capture& capture, bool others, std::int64_t now_ms,
-              EndedTap& ended) noexcept;
+  // shown. `others`: a mouse button or a pad's control of the player's reaches the game; `press`: GoodsPass::press() now.
+  // Answers true when this read ended a tap, told in `ended`.
+  bool filter(std::uint8_t (&state)[256], const Capture& capture, bool others, std::int64_t now_ms, EndedTap& ended,
+              std::uint64_t press = 0) noexcept;
 
   // A tap that no read ends: called as often as the holder's tick. True when it ended one.
   bool tick(std::int64_t now_ms, EndedTap& ended) noexcept;
@@ -158,6 +168,7 @@ class ListTaps {
   Key key_ = kNoKey;
   bool clear_ = false;  // the game has seen nothing of the player's down since it was asked
   std::uint32_t number_ = 0;
+  std::uint64_t press_ = 0;  // what it goes by on a page of goods
   std::uint32_t reads_ = 0;
   std::int64_t asked_at_ = 0;
   std::int64_t shown_at_ = 0;

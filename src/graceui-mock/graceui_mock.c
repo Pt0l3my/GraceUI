@@ -1285,7 +1285,7 @@ static uint32_t goods_refusal(const MockMod* mod) {
 }
 
 static uint32_t tap_refusal(const MockMod* mod) {
-  if (!mod->taps_allowed && !press_goes(mod->handle)) return GRACEUI_TAP_NOT_ALLOWED;
+  if (!mod->taps_allowed) return GRACEUI_TAP_NOT_ALLOWED;
   if (world_flags() & (GRACEUI_WORLD_DANGER | GRACEUI_WORLD_LOADING)) return GRACEUI_TAP_NOT_NOW;
   if (g.holder != 0 && g.holder != mod->handle) return GRACEUI_TAP_INPUT_HELD;
   return GRACEUI_TAP_TAKEN;
@@ -1312,7 +1312,6 @@ static GraceUiStatus mock_tap_list(GraceUiConsumer consumer, const GraceUiListTa
     const int goods = tap->where == GRACEUI_TAP_ON_GOODS;
     const int spends = goods && tap->action == GRACEUI_TAP_CHOOSE;
     answer->answer = goods                                                  ? goods_refusal(mod)
-                     : !mod->taps_allowed                                   ? GRACEUI_TAP_NOT_ALLOWED
                      : tap->action == GRACEUI_TAP_TALK && !mod->names_talk  ? GRACEUI_TAP_NOT_ALLOWED
                                                                             : tap_refusal(mod);
     answer->ticket = 0;
@@ -1354,7 +1353,8 @@ static GraceUiStatus mock_hold_back_player(GraceUiConsumer consumer, GraceUiTapA
     status = GRACEUI_REFUSED;
   }
   if (status == GRACEUI_OK) {
-    answer->answer = tap_refusal(mod);
+    /* allowed goods and no lists: held back for a choice there, by the goods' rules (D556) */
+    answer->answer = !mod->taps_allowed && mod->names_goods && mod->goods_allowed ? goods_refusal(mod) : tap_refusal(mod);
     answer->ticket = 0;
     if (answer->answer == GRACEUI_TAP_TAKEN && ((g.held_back != 0 && g.held_back != consumer) ||
                                                 (g.tap_ticket != 0 && g.tap_owner != consumer))) {
@@ -2970,6 +2970,72 @@ static int can_choose(uint64_t panel_id, uint32_t what) {
   return !back && pointed(panel_id);
 }
 
+/* A JSON string from its opening quote: where it ends, past the closing one, or NULL. */
+static const char* past_string(const char* at) {
+  for (++at; *at != '\0'; ++at) {
+    if (*at == '\\' && at[1] != '\0') {
+      ++at;
+    } else if (*at == '"') {
+      return at + 1;
+    }
+  }
+  return NULL;
+}
+
+static const char* past_space(const char* at) {
+  while (*at == ' ' || *at == '\t' || *at == '\r' || *at == '\n') ++at;
+  return at;
+}
+
+static int is_word(const char* from, const char* to, const char* word) {
+  return (size_t)(to - from) == strlen(word) + 2 && strncmp(from + 1, word, strlen(word)) == 0;
+}
+
+/* Whether a press of row `id` of `list` is one of its button: the list's own "press" says something, and the row is there
+ * and can be pressed. Members are told by how deep they stand: the list's at 1, a row's at 3. */
+static int list_presses(const char* list, const char* id) {
+  const char* at = list;
+  int depth = 0;
+  int rows = 0;    /* within the list's "rows" */
+  int button = 0;  /* its "press" is a text that isn't empty */
+  int its = 0;     /* this row is `id` */
+  int never = 0;   /* and can't be pressed */
+  int pressed = 0;
+  while (at != NULL && *at != '\0') {
+    if (*at == '{' || *at == '[') {
+      its = ++depth == 3 ? 0 : its;
+      never = depth == 3 ? 0 : never;
+      ++at;
+    } else if (*at == '}' || *at == ']') {
+      pressed = pressed || (depth == 3 && rows && its && !never);
+      rows = depth == 2 ? 0 : rows;
+      --depth;
+      ++at;
+    } else if (*at == '"') {
+      const char* const name = at;
+      const char* const name_end = past_string(at);
+      const char* value = name_end != NULL ? past_space(name_end) : NULL;
+      if (value == NULL || *value != ':') {
+        at = name_end; /* a value, in an array */
+        continue;
+      }
+      value = past_space(value + 1);
+      if (depth == 1 && is_word(name, name_end, "press")) button = *value == '"' && value[1] != '"';
+      if (depth == 1 && is_word(name, name_end, "rows")) rows = 1;
+      if (depth == 3 && is_word(name, name_end, "press")) never = never || strncmp(value, "false", 5) == 0;
+      if (depth == 3 && is_word(name, name_end, "off")) never = never || strncmp(value, "true", 4) == 0;
+      if (depth == 3 && *value == '"' && is_word(name, name_end, "id")) {
+        const char* const end = past_string(value);
+        its = end != NULL && is_word(value, end, id);
+      }
+      at = *value == '"' ? past_string(value) : value;
+    } else {
+      ++at;
+    }
+  }
+  return button && pressed;
+}
+
 int graceui_mock_choose(uint64_t panel_id, uint32_t what, const char* id) {
   MockEvent* slot;
   if (panel_id == 0 || panel_id > g.panel_count || g.panels[panel_id - 1].list == NULL || g.holder == 0 ||
@@ -2983,8 +3049,9 @@ int graceui_mock_choose(uint64_t panel_id, uint32_t what, const char* id) {
   slot->event.kind = GRACEUI_EVENT_LIST;
   slot->event.panel_id = panel_id;
   slot->event.list_event = what;
-  if (what == GRACEUI_LIST_ROW && strstr(g.panels[panel_id - 1].list, "\"press\":") != NULL) {
+  if (what == GRACEUI_LIST_ROW && id != NULL && list_presses(g.panels[panel_id - 1].list, id)) {
     const MockMod* mod = mod_of(g.holder);
+    g.press_owner = 0; /* an earlier press, of whosever button, goes for nothing more */
     if (mod != NULL && mod->names_goods && mod->goods_allowed) {
       g.press_owner = g.holder; /* the player's own press of the list's button (D556) */
       g.press_choices = 2;
@@ -3028,10 +3095,12 @@ void graceui_mock_allow_goods(GraceUiConsumer consumer, int on) {
   ensure_ready();
   mod = mod_of(consumer);
   if (mod != NULL) {
-    mod->goods_allowed = on ? 1u : 0u;
-    if (!on && press_goes(consumer)) {
-      g.press_owner = 0;
+    if (!on && mod->goods_allowed) { /* the switch ends what goes on, as GraceUI's does */
+      g.press_owner = press_goes(consumer) ? 0 : g.press_owner;
+      g.held_back = 0;
+      graceui_mock_end_tap(g.tap_ticket, GRACEUI_TAP_END_STOPPED);
     }
+    mod->goods_allowed = on ? 1u : 0u;
   }
 }
 
@@ -3043,6 +3112,9 @@ void graceui_mock_end_press(void) {
 void graceui_mock_player_holds_a_key(int held) {
   ensure_ready();
   g.player_key = held ? 1u : 0u;
+  if (held && g.press_owner != 0 && !tap_covered(g.press_owner)) {
+    g.press_owner = 0; /* it reaches the game: what the player's press went for is over (D556) */
+  }
 }
 
 uint64_t graceui_mock_tap(uint32_t* action, uint32_t* key, GraceUiConsumer* consumer) {

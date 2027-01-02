@@ -20529,6 +20529,55 @@ void run_goods_taps(const std::wstring& dll) {
   check(cut == 0 && cut_end == GRACEUI_TAP_END_PLAYER && after_cut == GRACEUI_TAP_NO_PRESS,
         "goods taps: one cut short ends them all", "ended %u (the player's %u); the next: %u", cut_end,
         GRACEUI_TAP_END_PLAYER, after_cut);
+
+  // 7. The player's own click reaches the game between its read of the keyboard and the mod's choice: the light may have
+  // moved, so nothing is chosen, held back or not (the independent reading of 2027-01-02).
+  const int chosen_before = downs[DIK_E];
+  std::uint32_t clicked_choice = 0;
+  std::uint32_t after_click = 0;
+  std::uint32_t held_then = 0;
+  int refused_clicks = 0;
+  for (int i = 0; i < 3; ++i) {
+    pressed_in(kBuy, sizeof kBuy - 1, true);
+    tick(70);
+    inject_mouse(0, 0, MOUSEEVENTF_LEFTDOWN);
+    settle();
+    pump_messages();
+    reads.mouse();
+    held_then = hold_back();
+    clicked_choice = on_goods(GRACEUI_TAP_CHOOSE, 'E');
+    tick(12);
+    inject_mouse(0, 0, MOUSEEVENTF_LEFTUP);
+    settle();
+    tick(70);
+    after_click = on_goods(GRACEUI_TAP_RIGHT, VK_RIGHT);
+    refused_clicks += clicked_choice != GRACEUI_TAP_TAKEN && after_click == GRACEUI_TAP_NO_PRESS ? 1 : 0;
+  }
+  check(refused_clicks == 3 && downs[DIK_E] == chosen_before,
+        "goods taps: the player's click just before the choice",
+        "held back %u, the choice %u (the player's %u), the next %u; %d of 3 refused; the game saw the choice %d times more",
+        held_then, clicked_choice, GRACEUI_TAP_PLAYER, after_click, refused_clicks, downs[DIK_E] - chosen_before);
+
+  // 8. Danger comes as the button is pressed, whether GraceUI has answered the press yet or not: it goes for nothing.
+  int nothing_after = 0;
+  for (int i = 0; i < 6; ++i) {
+    table->set_panel_list(mod.me, stall, kBuy, sizeof kBuy - 1);
+    hold();
+    tick(12);
+    press(window, VK_RETURN, 0x1C);
+    if (i % 2 != 0) {
+      Sleep(static_cast<DWORD>(i));
+    }
+    mod.world(GRACEUI_WORLD_DANGER);
+    mod.world(0);
+    tick(20);
+    nothing_after += on_goods(GRACEUI_TAP_RIGHT, VK_RIGHT) == GRACEUI_TAP_NO_PRESS ? 1 : 0;
+    ended(0);
+    table->release_input(mod.me);
+    tick(6);
+  }
+  check(nothing_after == 6, "goods taps: danger as the button is pressed", "nothing went by the press %d of 6 times",
+        nothing_after);
   table->disconnect(mod.me);
   frames(game, 3);
   grace.print_log();

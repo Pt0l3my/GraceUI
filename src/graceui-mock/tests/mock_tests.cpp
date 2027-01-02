@@ -1943,10 +1943,50 @@ TEST_CASE("a page of goods: a switch of its own, and the player's own press of t
   graceui_mock_end_press();
   CHECK(tap(GRACEUI_TAP_RIGHT) == GRACEUI_TAP_NO_PRESS);
   press_again();
+  graceui_mock_player_holds_a_key(1);
+  CHECK(tap(GRACEUI_TAP_RIGHT) == GRACEUI_TAP_NO_PRESS);
+  graceui_mock_player_holds_a_key(0);
+  CHECK(tap(GRACEUI_TAP_RIGHT) == GRACEUI_TAP_NO_PRESS);  // it is over, and not put off
+  press_again();
+  REQUIRE(tap(GRACEUI_TAP_RIGHT) == GRACEUI_TAP_TAKEN);
   graceui_mock_allow_goods(me, 0);
+  CHECK(graceui_mock_tap(nullptr, nullptr, nullptr) == 0);
   CHECK(tap(GRACEUI_TAP_RIGHT) == GRACEUI_TAP_NOT_ALLOWED);
   graceui_mock_allow_goods(me, 1);
   CHECK(tap(GRACEUI_TAP_RIGHT) == GRACEUI_TAP_NO_PRESS);
+
+  // Allowed goods and no lists: the holding back goes by the press too, and says so without one.
+  graceui_mock_allow_taps(me, 0);
+  REQUIRE(api->hold_back_player(me, &held) == GRACEUI_OK);
+  CHECK(held.answer == GRACEUI_TAP_NO_PRESS);
+  press_again();
+  REQUIRE(api->hold_back_player(me, &held) == GRACEUI_OK);
+  CHECK(held.answer == GRACEUI_TAP_TAKEN);
+  CHECK(through(GRACEUI_TAP_CHOOSE) == GRACEUI_TAP_TAKEN);
+  CHECK(tap(GRACEUI_TAP_DOWN, GRACEUI_TAP_ON_LIST) == GRACEUI_TAP_NOT_ALLOWED);
+  graceui_mock_end_press();
+
+  // What is no press of a button: the list's own member says so, and the row's.
+  const auto opens = [&](std::string_view list, const char* row) {
+    REQUIRE(api->set_panel_list(me, panel, list.data(), list.size()) == GRACEUI_OK);
+    REQUIRE(request_input(me, panel, GRACEUI_INPUT_EVENTS).answer == GRACEUI_INPUT_GRANTED);
+    graceui_mock_choose(panel, GRACEUI_LIST_ROW, row);
+    REQUIRE(api->release_input(me) == GRACEUI_OK);
+    const bool open = through(GRACEUI_TAP_RIGHT) == GRACEUI_TAP_TAKEN;
+    graceui_mock_end_press();
+    return open;
+  };
+  CHECK(opens(R"({"title":"A","press" : "Buy" ,"rows":[{"id":"rope","label":"\"press\": \"x\""}]})", "rope"));
+  CHECK_FALSE(opens(R"({"title":"A","press":"","rows":[{"id":"rope","label":"Rope"}]})", "rope"));
+  CHECK_FALSE(opens(R"({"title":"A","rows":[{"id":"rope","label":"Rope","press":true}]})", "rope"));
+  constexpr std::string_view kThree = R"({"title":"A","tabs":[{"id":"t","label":"T"}],"tab":"t","rows":[
+      {"id":"rope","label":"Rope","press":false,"why":"Worn"},{"id":"bell","label":"Bell","facts":[{"id":"x"}]},
+      {"id":"jar","label":"Jar","off":true}],"press":"Buy"})";
+  CHECK_FALSE(opens(kThree, "rope"));
+  CHECK(opens(kThree, "bell"));
+  CHECK_FALSE(opens(kThree, "jar"));
+  CHECK_FALSE(opens(kThree, "t"));
+  CHECK_FALSE(opens(kThree, "gone"));
 
   graceui_mock_reset();
   graceui_mock_set_minor(32);

@@ -198,7 +198,7 @@ void answer(const Held& held, bool button, ListAnswer&& given) {
     case ListAnswer::Kind::back: what = GRACEUI_LIST_BACK; break;
   }
   if (given.kind == ListAnswer::Kind::row && button) {
-    taps::goods_pressed(held.owner);  // before its mod hears of it, which then asks for the taps (D556)
+    taps::goods_pressed(held.consumer, held.generation);  // before its mod hears of it, which then asks for the taps (D556)
   }
   if (held.told) {
     say(held, GRACEUI_EVENT_LIST, what, std::move(given.id));

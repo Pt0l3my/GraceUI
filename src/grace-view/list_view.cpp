@@ -270,6 +270,8 @@ void ListView::set(ListBody body) {
   const std::string kept = focus_ < body_.rows.size() ? body_.rows[focus_].id : std::string();
   const std::string pressed = down_ < body_.rows.size() ? body_.rows[down_].id : std::string();
   const std::string pressed_tab = down_tab_ < body_.tabs.size() ? body_.tabs[down_tab_].id : std::string();
+  const std::string word(press_word(focus_));
+  const std::string pressed_word(press_word(down_));
   const std::string under = over_ < body_.rows.size() ? body_.rows[over_].id : std::string();
   const std::string under_tab = over_tab_ < body_.tabs.size() ? body_.tabs[over_tab_].id : std::string();
   const bool first = body_.rows.empty() || body_.tab != body.tab || turned_;
@@ -308,6 +310,14 @@ void ListView::set(ListBody body) {
     over_button_ = down_button_ = false;
   }
   down_ = at(body_.rows, pressed);  // a press goes on over a new price, on its own row wherever that is now
+  // ... but not over another word on the button: that was no press of what it says now (D556).
+  if (down_ != npos && press_word(down_) != pressed_word) {
+    down_ = npos;
+  }
+  if (const std::size_t same = at(body_.rows, kept); same != npos && press_word(same) != word) {
+    down_button_ = false;
+    settled_ = now_ + kSettleMs;
+  }
   down_tab_ = at(body_.tabs, pressed_tab);
   dragging_ = dragging_ && !first;
   if (said_anew) {  // read from its first word, as far as the focus lets it

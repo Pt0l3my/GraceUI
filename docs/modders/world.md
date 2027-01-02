@@ -188,8 +188,8 @@ click presses at once there, so weigh the press yourself when it comes.
 
 A row may have a word of its own for the button, where pressing it does something else than pressing the others: `"press":
 "Buy"` for the list, and `"press_word": "Buy in the shop"` on a row (up to 24 characters, since GraceUI 0.2.206, D555). The
-button says it while that row is looked at, and is as wide as the longest of them from the first. An older GraceUI passes it
-over and says the list's word.
+button says it while that row is looked at, and is as wide as the longest of them from the first. Where your next list changes
+the word while the player presses, the press is for neither. An older GraceUI passes it over and says the list's word.
 
 ### Only to look at
 

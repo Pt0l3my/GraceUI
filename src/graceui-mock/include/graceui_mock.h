@@ -342,8 +342,9 @@ uint64_t graceui_mock_tap(uint32_t* action, uint32_t* key, GraceUiConsumer* cons
  * Answers 1 if it was under way. */
 int graceui_mock_end_tap(uint64_t ticket, uint32_t how);
 /* A page of goods (ABI 1.33, D556): the player's other switch, for a mod that names "tap-goods". Their press of a list's
- * button is graceui_mock_choose of a row of a list with "press": from then on GRACEUI_TAP_ON_GOODS is taken, for two
- * choices, until a tap ends early, danger or a load comes, or the test ends it, as GraceUI's 30 seconds do. */
+ * button is graceui_mock_choose of a row that can be pressed, of a list whose own "press" says something: from then on
+ * GRACEUI_TAP_ON_GOODS is taken, for two choices, until a tap ends early, the player holds a key that reaches the game,
+ * danger or a load comes, or the test ends it, as GraceUI's 30 seconds do. Off, it ends a tap under way as well. */
 void graceui_mock_allow_goods(GraceUiConsumer consumer, int on);
 void graceui_mock_end_press(void);
 /* Whose player is held back now (hold_back_player), 0 for none; and its 150 ms over. */

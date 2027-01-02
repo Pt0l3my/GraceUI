@@ -76,23 +76,31 @@ segment ink.mute     1843, 800    4x4    w2 clip1 ^
 segment ink.mute     1847, 800    4x4    r1 w2 clip1 v
 text    ink.mute      365, 817 1358x25   clip1 glyphs 131 "Mods that would answer the game's own lists and questions for you, or begin a talk, by pressing the game's keys named here and no others. Off until you allow it."
 text    ink.mute      365, 857  135x25   clip1 glyphs 14 "Nothing to show."
-fill    ground.2      340, 927 1540x163  r5 clip1
-stroke  rule          340, 927 1540x163  r5 w1 clip1
-text    gold          365, 947   67x20   clip1 glyphs 7 "Related"
-line    rule          365, 977  730x1    clip1
-text    ink.hi        380, 987  122x28   clip1 glyphs 13 "Compatibility"
-text    ink.mute      380,1015  700x25   clip1 glyphs 69 "Whether the menu shows in the game, GraceUI's versions and its folder's check, and "
-text    ink.mute      380,1040  143x25   clip1 glyphs 15 "each mod's needs."
-segment gold         1063,1001   14x0    w2 clip1 v
-segment gold         1072, 996    5x5    w2 clip1 v
-segment gold         1072,1001    5x5    r1 w2 clip1 ^
-line    rule         1125, 977  730x1    clip1
-text    ink.hi       1140, 987   66x28   clip1 glyphs 7 "Hotkeys"
-text    ink.mute     1140,1015  515x25   clip1 glyphs 52 "The menu's key, and every mod's hotkeys with their conflicts."
-segment gold         1823,1001   14x0    w2 clip1 v
-segment gold         1832, 996    5x5    w2 clip1 v
-segment gold         1832,1001    5x5    r1 w2 clip1 ^
-fill    edge         1912,  61    4x875  r2 clip1
+fill    ground.2      340, 927 1540x160  r5 clip1
+stroke  rule          340, 927 1540x160  r5 w1 clip1
+text    gold          365, 947  173x20   clip1 glyphs 16 "Buying and selling"
+segment ink.mute     1843, 955    4x4    w2 clip1 ^
+segment ink.mute     1847, 955    4x4    r1 w2 clip1 v
+text    ink.mute      365, 972 1460x25   clip1 glyphs 138 "Mods that would buy or sell one piece for you in the game's own shop each time you press their button for it, and never otherwise. If one goes wrong, the wrong thing may be "
+text    ink.mute      365, 997  548x25   clip1 glyphs 52 "gone, and the game does not give it back. Off until you allow it."
+text    ink.mute      365,1037  135x25   clip1 glyphs 14 "Nothing to show."
+fill    ground.2      340,1107 1540x163  r5 clip1
+stroke  rule          340,1107 1540x163  r5 w1 clip1
+text    gold          365,1127   67x20   clip1 glyphs 7 "Related"
+line    rule          365,1157  730x1    clip1
+text    ink.hi        380,1167  122x28   clip1 glyphs 13 "Compatibility"
+text    ink.mute      380,1195  700x25   clip1 glyphs 69 "Whether the menu shows in the game, GraceUI's versions and its folder's check, and "
+text    ink.mute      380,1220  143x25   clip1 glyphs 15 "each mod's needs."
+segment gold         1063,1181   14x0    w2 clip1 v
+segment gold         1072,1176    5x5    w2 clip1 v
+segment gold         1072,1181    5x5    r1 w2 clip1 ^
+line    rule         1125,1157  730x1    clip1
+text    ink.hi       1140,1167   66x28   clip1 glyphs 7 "Hotkeys"
+text    ink.mute     1140,1195  515x25   clip1 glyphs 52 "The menu's key, and every mod's hotkeys with their conflicts."
+segment gold         1823,1181   14x0    w2 clip1 v
+segment gold         1832,1176    5x5    w2 clip1 v
+segment gold         1832,1181    5x5    r1 w2 clip1 ^
+fill    edge         1912,  61    4x751  r2 clip1
 line    rule          300,1035 1620x1   
 fill    ground.well   340,1044   60x28   r3
 stroke  edge          340,1044   60x28   r3 w1

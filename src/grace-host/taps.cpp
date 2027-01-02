@@ -112,8 +112,8 @@ TapAnswer may(std::uint32_t owner) noexcept {
   return input::tap_now() ? TapAnswer::taken : TapAnswer::not_now;
 }
 
-// The same for a tap on a page of goods: the mod's own switch for it, and the player's press.
-TapAnswer may_on_goods(std::uint32_t owner, std::int64_t now_ms) noexcept {
+// The same for a tap on a page of goods: the mod's own switch for it, and the player's press, in `press`.
+TapAnswer may_on_goods(std::uint32_t owner, std::int64_t now_ms, std::uint64_t& press) noexcept {
   grace::abi::ConsumerInfo info;
   if (!session::consumers().info_of(owner, info)) {
     return TapAnswer::not_now;
@@ -135,7 +135,8 @@ TapAnswer may_on_goods(std::uint32_t owner, std::int64_t now_ms) noexcept {
   if (!input::tap_now()) {
     return TapAnswer::not_now;
   }
-  return g_pass.goes_for(static_cast<std::uint16_t>(owner), now_ms) ? TapAnswer::taken : TapAnswer::no_press;
+  press = g_pass.press_for(static_cast<std::uint16_t>(owner), now_ms);
+  return press != 0 ? TapAnswer::taken : TapAnswer::no_press;
 }
 
 const char* tap_word(Tap tap) noexcept {
@@ -178,7 +179,9 @@ bool others_given() noexcept { return input::mouse().given() != 0 || input::pads
 }  // namespace
 
 TapAnswer ask(std::uint32_t owner, Tap tap, grace::input::Key key, bool goods, std::uint32_t& serial) noexcept {
-  if (const TapAnswer first = goods ? may_on_goods(owner, input::now_ms()) : may(owner); first != TapAnswer::taken) {
+  std::uint64_t press = 0;
+  if (const TapAnswer first = goods ? may_on_goods(owner, input::now_ms(), press) : may(owner);
+      first != TapAnswer::taken) {
     return first;
   }
   if (grace::abi::ConsumerInfo info;
@@ -188,14 +191,18 @@ TapAnswer ask(std::uint32_t owner, Tap tap, grace::input::Key key, bool goods, s
   const auto mod = static_cast<std::uint16_t>(owner);
   const std::int64_t now = input::now_ms();
   const bool player = others_given() || input::keyboard().given(now);
+  if (goods && player) {
+    g_pass.close(mod);  // on a page of goods also what came just before the holding back: it may have moved the light
+    return TapAnswer::player;
+  }
   const bool spends = goods && tap == Tap::choose;
-  if (spends && !g_pass.take_choice(mod, now)) {
+  if (spends && !g_pass.take_choice(press, now)) {
     return TapAnswer::no_press;  // both have been made: another piece takes another press
   }
-  const TapAnswer answer = g_taps.ask(mod, tap, key, input::capture(), player, now, serial);
+  const TapAnswer answer = g_taps.ask(mod, tap, key, input::capture(), player, now, serial, press);
   if (answer != TapAnswer::taken) {
     if (spends) {
-      g_pass.give_back(mod);
+      g_pass.give_back(press);
     }
     return answer;
   }
@@ -209,20 +216,40 @@ TapAnswer ask(std::uint32_t owner, Tap tap, grace::input::Key key, bool goods, s
   return answer;
 }
 
-void goods_pressed(std::uint32_t owner) noexcept {
+void goods_pressed(GraceUiConsumer consumer, std::uint32_t generation) noexcept {
+  g_pass.close(0);  // the player has done something else: an earlier press, of whosever button, goes for nothing more
+  const std::uint32_t owner = session::consumers().owner_of(consumer);
   grace::abi::ConsumerInfo info;
-  if (!session::consumers().info_of(owner, info) || !wants_goods(info.caps) || !goods_allowed(info.id)) {
+  if (owner == 0 || !session::consumers().info_of(owner, info) || !wants_goods(info.caps) || !goods_allowed(info.id)) {
     return;
   }
   g_pass.pressed(static_cast<std::uint16_t>(owner), input::now_ms());
+  // Pressed and only now answered, perhaps: the danger, the window left, the switch or the mod's end that came in between
+  // found nothing to close. Each of them writes its word before it closes, and this reads them after it opened, so one of
+  // the two sees the other.
+  const grace::input::Holder holder = input::capture().holder();
+  if (!input::tap_now() || !holder.holds() || holder.generation != generation || !goods_allowed(info.id) ||
+      session::consumers().owner_of(consumer) != owner) {
+    g_pass.close(0);
+    return;
+  }
   log_line("%s: the player pressed the button of its list; its taps on a page of goods are taken for %d s, %u of them a "
            "choice",
            info.id, static_cast<int>(grace::input::kGoodsMs / 1000), static_cast<unsigned>(grace::input::kGoodsChoices));
 }
 
+// hold_back_player for a mod that the player allowed goods and no lists goes by the goods' rules.
+TapAnswer may_hold_back(std::uint32_t owner) noexcept {
+  grace::abi::ConsumerInfo info;
+  std::uint64_t press = 0;
+  return session::consumers().info_of(owner, info) && !allowed(info.id, info.caps) && wants_goods(info.caps) &&
+                 goods_allowed(info.id)
+             ? may_on_goods(owner, input::now_ms(), press)
+             : may(owner);
+}
+
 TapAnswer hold_back(std::uint32_t owner) noexcept {
-  const bool by_press = g_pass.goes_for(static_cast<std::uint16_t>(owner), input::now_ms());  // for a choice on goods
-  if (const TapAnswer first = by_press && input::tap_now() ? TapAnswer::taken : may(owner); first != TapAnswer::taken) {
+  if (const TapAnswer first = may_hold_back(owner); first != TapAnswer::taken) {
     return first;
   }
   const auto mod = static_cast<std::uint16_t>(owner);
@@ -248,15 +275,16 @@ bool take(std::uint32_t owner, EndedTap& out) noexcept {
 }
 
 void read(std::uint8_t (&keys)[256], std::int64_t now_ms) noexcept {
-  if (g_pass.open() && (others_given() || std::any_of(std::begin(keys), std::end(keys),
-                                                      [](std::uint8_t key) { return (key & 0x80u) != 0; }))) {
+  if (g_pass.press() != 0 &&
+      (others_given() || input::capture().turns_camera() ||
+       std::any_of(std::begin(keys), std::end(keys), [](std::uint8_t key) { return (key & 0x80u) != 0; }))) {
     g_pass.close(0);  // the player does something in the game themselves: it is theirs again (D556)
   }
   if (!g_taps.under_way()) {
     return;
   }
   EndedTap over;
-  if (g_taps.filter(keys, input::capture(), others_given(), now_ms, over)) {
+  if (g_taps.filter(keys, input::capture(), others_given(), now_ms, over, g_pass.press())) {
     ended(over, now_ms);
   }
 }
@@ -270,6 +298,7 @@ void tick(std::int64_t now_ms) noexcept {
 
 void stop() noexcept {
   const std::int64_t now = input::now_ms();
+  std::atomic_thread_fence(std::memory_order_seq_cst);  // its caller's word first (goods_pressed)
   g_pass.close(0);
   EndedTap over;
   if (g_taps.stop(0, now, over)) {
@@ -295,7 +324,10 @@ void drop(std::uint32_t owner) noexcept {
   g_asked_goods.fetch_and(~bit_of(owner), std::memory_order_acq_rel);
 }
 
-void goods_off(std::uint32_t owner) noexcept { g_pass.close(static_cast<std::uint16_t>(owner)); }
+void goods_off(std::uint32_t owner) noexcept {
+  std::atomic_thread_fence(std::memory_order_seq_cst);
+  g_pass.close(static_cast<std::uint16_t>(owner));
+}
 
 bool wants_talk(std::string_view caps) noexcept { return names_cap(caps, GRACEUI_CAP_TAP_TALK); }
 

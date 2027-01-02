@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "grace/input/taps.h"
+#include "graceui.h"
 
 namespace grace::host::taps {
 
@@ -16,8 +17,9 @@ namespace grace::host::taps {
 // of goods, which needs a yes of its own and the player's own press (G58 (c), D556).
 grace::input::TapAnswer ask(std::uint32_t owner, grace::input::Tap tap, grace::input::Key key, bool goods,
                             std::uint32_t& serial) noexcept;
-// The player pressed the button of a list of the mod's, or a row of it that the button is for: GraceUI's thread.
-void goods_pressed(std::uint32_t owner) noexcept;
+// The player pressed the button of a list of `consumer`'s, or a row of it that the button is for, under the holder
+// `generation`: GraceUI's thread, as it answers that press. Nothing where the holder has ended since.
+void goods_pressed(GraceUiConsumer consumer, std::uint32_t generation) noexcept;
 grace::input::TapAnswer hold_back(std::uint32_t owner) noexcept;
 bool take(std::uint32_t owner, grace::input::EndedTap& out) noexcept;  // the mod's poll: its newest tap's end, once
 
