@@ -379,7 +379,9 @@ bool on_panel(const Held& held, float display_x, float display_y, float& x, floa
 void pointer_at(Own& o, const Held& held, const grace::input::Mail& mail) {
   Shown& shown = o.shown[held.index];
   Pointer p;
-  if (!on_panel(held, mail.x, mail.y, p.x, p.y)) {
+  // While the player turns the camera the pointer is hidden: a button that comes up then chooses nothing (D558).
+  const bool hidden = mail.button_event != 0 && input::capture().looking();
+  if (hidden || !on_panel(held, mail.x, mail.y, p.x, p.y)) {
     p.x = p.y = -1;
   }
   const bool within = p.x >= 0 && p.y >= 0 && p.x < shown.width && p.y < shown.height;

@@ -178,7 +178,7 @@ TEST_CASE("DirectInput: two mice and two keyboards, each by itself: a read of on
     int given = 0;
     for (int i = 1; i < 200; ++i) {
       if (i == 10) {
-        CHECK(mice.latest() == 2);
+        CHECK(mice.down() == 2);
         capture.close(Closed::released, kStart + i * 16 - 8);  // both still held
       }
       read_both(true, kStart + i * 16);
@@ -209,9 +209,9 @@ TEST_CASE("DirectInput: a device no longer read says nothing, and gives its plac
   };
   CHECK(read_one(0, true, kStart));  // pulled out with its button down
   CHECK_FALSE(read_one(1, false, kStart + 16));
-  CHECK(ledger.latest() == 1);
+  CHECK(ledger.down() == 1);
   CHECK_FALSE(read_one(1, false, kStart + 1200));
-  CHECK(ledger.latest() == 0);
+  CHECK(ledger.down() == 0);
   CHECK(ledger.given() == 0);
   for (int i = 2; i < 8; ++i) {  // one after another, as a game that makes its device anew
     const std::int64_t at = kStart + 1200 + i * 1100;

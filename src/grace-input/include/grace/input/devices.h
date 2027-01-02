@@ -72,6 +72,13 @@ class PerDevice {
     return out;
   }
 
+  template <class Do>
+  void each(const Do& act) noexcept {
+    for (One& one : ones_) {
+      act(one);
+    }
+  }
+
   std::uint32_t count() const noexcept {
     std::uint32_t n = 0;
     for (const One& one : ones_) {
@@ -111,11 +118,17 @@ class KeyboardLedger {
   void filter(std::uint8_t (&state)[256], const Capture& capture, const KeyBits& hidden, const KeyBits& fresh,
               std::int64_t now_ms, const KeyBits& passing = KeyBits{}, const void* device = nullptr) noexcept;
 
-  // The newest real state read, of every keyboard (PerDevice).
-  KeyBits latest() const noexcept {
-    return ones_.all<KeyBits>([](const One& one) { return one.latest.load(); });
+  // What the newest read of every keyboard shows down (PerDevice), less what a message has said released since: that read
+  // is older than the release, and no other release will come to say so (D515).
+  KeyBits down() const noexcept {
+    return ones_.all<KeyBits>([](const One& one) { return one.down.load(); });
   }
-  std::uint32_t reads() const noexcept { return reads_.load(std::memory_order_acquire); }  // reads so far, which wrap
+  // A message said that a key came up: no read so far says it is down; each keyboard's own next read counts again.
+  void came_up(Key key) noexcept {
+    KeyBits up;
+    up.set(key);
+    ones_.each([&](One& one) { one.down.and_with(~up); });
+  }
   KeyBits masked() const noexcept {
     return ones_.all<KeyBits>([](const One& one) { return one.masked.load(); });
   }
@@ -130,20 +143,21 @@ class KeyboardLedger {
   struct One {
     std::atomic<const void*> device{nullptr};
     std::atomic<std::int64_t> read_at{0};
-    AtomicKeyBits latest;
+    AtomicKeyBits latest;  // the last read, whole
+    AtomicKeyBits down;    // and less what came up since by a message
     AtomicKeyBits masked;
     AtomicKeyBits shown;  // the keys the game was shown held at the last read (D280)
     std::atomic<std::int64_t> shown_at{0};  // ... and when
     std::atomic<std::uint64_t> armed_for{0};  // the keyboard's release count the masks were last armed for
     void forget() noexcept {
       latest.store(KeyBits{});
+      down.store(KeyBits{});
       masked.store(KeyBits{});
       shown.store(KeyBits{});
       armed_for.store(0, std::memory_order_release);
     }
   };
   PerDevice<One> ones_;
-  std::atomic<std::uint32_t> reads_{0};
 };
 
 // DirectInput's mouse as c_dfDIMouse or c_dfDIMouse2 lays it out: relative axes and 4 or 8 buttons.
@@ -168,8 +182,11 @@ class MouseLedger {
   std::uint8_t filter(MouseState& state, const Capture& capture, std::int64_t now_ms,
                       const void* device = nullptr) noexcept;
 
-  std::uint8_t latest() const noexcept { return all(&One::latest); }  // buttons, one bit each, of every mouse
-  std::uint32_t reads() const noexcept { return reads_.load(std::memory_order_acquire); }
+  // The buttons down at the newest read of every mouse, one bit each, less what a message has said came up since (D515).
+  std::uint8_t down() const noexcept { return all(&One::down); }
+  void came_up(std::uint8_t buttons) noexcept {
+    ones_.each([&](One& one) { one.down.fetch_and(static_cast<std::uint8_t>(~buttons), std::memory_order_acq_rel); });
+  }
   std::uint8_t masked() const noexcept { return all(&One::masked); }
   std::uint8_t given() const noexcept { return all(&One::given); }  // what the game last saw down
   std::uint32_t devices() const noexcept { return ones_.count(); }  // the mice read so far, four at most
@@ -179,12 +196,14 @@ class MouseLedger {
     std::atomic<const void*> device{nullptr};
     std::atomic<std::int64_t> read_at{0};
     std::atomic<std::uint8_t> given{0};
-    std::atomic<std::uint8_t> latest{0};
+    std::atomic<std::uint8_t> latest{0};  // the last read, whole
+    std::atomic<std::uint8_t> down{0};    // and less what came up since by a message
     std::atomic<std::uint8_t> masked{0};
     std::atomic<std::uint64_t> armed_for{0};
     void forget() noexcept {
       given.store(0, std::memory_order_release);
       latest.store(0, std::memory_order_release);
+      down.store(0, std::memory_order_release);
       masked.store(0, std::memory_order_release);
       armed_for.store(0, std::memory_order_release);
     }
@@ -193,7 +212,6 @@ class MouseLedger {
     return ones_.all<std::uint8_t>([what](const One& one) { return (one.*what).load(std::memory_order_acquire); });
   }
   PerDevice<One> ones_;
-  std::atomic<std::uint32_t> reads_{0};
 };
 
 // XINPUT_GAMEPAD's fields.

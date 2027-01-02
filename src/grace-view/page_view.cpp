@@ -175,6 +175,9 @@ std::string keyboard_hints(std::string hints, bool steps_back) {
   const std::size_t from = at + 5;
   const std::size_t end = std::min(hints.find("    ", from), hints.size());
   const std::string was = hints.substr(from, end - from);
+  if (was == "Close menu") {
+    return hints;  // said already, where Backspace does what Enter does
+  }
   hints.replace(from, end - from, "Close menu");
   if (steps_back) {
     hints += "    Backspace  " + (was == "Close" ? std::string("Back") : was);
@@ -8135,7 +8138,9 @@ Action PageView::input_body(const Input& in) {
     // A pad's buttons while a field edits (§5.4): A keeps, B leaves, the d-pad moves its caret or search's pick.
     switch (in.key) {
       case Key::activate: return edit(EditInput{EditKey::enter});
-      case Key::back: return edit(EditInput{EditKey::escape});
+      case Key::back:
+        // B leaves the field. Backspace pressed right after the Enter that opened it is the field's own already (D557).
+        return edit(EditInput{in.pad ? EditKey::escape : EditKey::backspace});
       case Key::up: return edit(EditInput{EditKey::up});
       case Key::down: return edit(EditInput{EditKey::down});
       case Key::left: return edit(EditInput{EditKey::left});
@@ -8278,7 +8283,9 @@ Action PageView::input_body(const Input& in) {
       }
       case Key::back: {
         Action action;
-        action.kind = Action::Kind::close;
+        if (in.pad) {
+          action.kind = Action::Kind::close;  // B; Backspace goes up to here and no further (§5.3, D557)
+        }
         return action;
       }
       default:
@@ -8386,7 +8393,7 @@ Action PageView::input_body(const Input& in) {
     }
   }
   if (const protocol::PageMaster* m = master(); m != nullptr) {
-    // Master and detail (D215): ↑ ↓ along the list, → or Enter into the detail; ← or Esc in the detail back to the row.
+    // Master and detail (D215): ↑ ↓ along the list, → or Enter into the detail; ← or Backspace in it back to the row.
     std::size_t first = focus_.size();
     std::size_t last = 0;
     std::size_t chosen_at = focus_.size();
@@ -8428,7 +8435,7 @@ Action PageView::input_body(const Input& in) {
       return {};
     }
   }
-  // Esc or B on a row whose drawer is open closes the drawer first (§5.3's Esc: a drawer, then up a level; D256).
+  // Backspace or B on a row whose drawer is open closes the drawer first (§5.3: a drawer, then up a level; D256).
   if (f.kind == FocusKind::drawer && in.key == Key::back) {
     const std::size_t slash = f.id.rfind('/');
     if (const auto open = drawer_open_.find(f.id.substr(0, slash));
@@ -13966,9 +13973,9 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
                                      : "↑ ↓  Move    LB RB  Turn    RS  Tilt    LT RT  Zoom    X  Whole map    "
                                        "Enter  Done")
                 : items ? "← → ↑ ↓  Move    Q E  Turn    Shift+↑ ↓  Tilt    PgUp PgDn  Zoom    R  Whole map    "
-                          "F  Find    Enter  Done"
+                          "F  Find    Enter  Done    Esc  Close menu"
                         : "← → ↑ ↓  Move    Q E  Turn    Shift+↑ ↓  Tilt    PgUp PgDn  Zoom    R  Whole map    "
-                          "Enter  Done";
+                          "Enter  Done    Esc  Close menu";
       } else if (f.kind == FocusKind::graph) {
         // A graph (D362): while it is explored, the arrows walk its nodes in time and along links; on a pad the bumpers
         // turn it, the right stick tilts it and the triggers zoom, as on a map.
