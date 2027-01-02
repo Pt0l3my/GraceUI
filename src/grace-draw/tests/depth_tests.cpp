@@ -387,19 +387,101 @@ TEST_CASE("depth watch: who handed a picture's changes in, in the last frame tha
     watch->submitted(std::vector<DepthName>{list}, by);
   };
   const DepthHand one{7, 100};
-  hand_in(1, one);
-  hand_in(2, one);
-  watch->presented();
-  CHECK(watch->own(1280, 720).by == one);
-  CHECK(watch->own(1280, 720).by_one);
-  hand_in(1, one);
-  hand_in(2, {7, 101});  // another thread
-  watch->presented();
-  CHECK_FALSE(watch->own(1280, 720).by_one);
-  hand_in(1, {8, 100});  // another queue, but one alone
-  watch->presented();
-  CHECK(watch->own(1280, 720).by_one);
+  const auto frame = [&](const DepthHand& first, const DepthHand& second) {
+    hand_in(1, first);
+    hand_in(2, second);
+    watch->presented();
+    return watch->own(1280, 720);
+  };
+  CHECK(frame(one, one).by == one);
+  CHECK(frame(one, one).alike == 2);
+  CHECK(frame(one, {7, 101}).alike == 0);  // another thread has a part in it: nobody has the last word
+  CHECK(frame(one, one).alike == 1);
+  CHECK(frame(one, one).alike == 2);
+  CHECK(frame({8, 100}, {8, 100}).alike == 1);  // another queue, which begins anew
   CHECK(watch->own(1280, 720).by.queue == 8);
+  CHECK(frame({8, 100}, {8, 100}).alike == 2);
+  CHECK_FALSE(watch->own(1280, 720).begun);
+  hand_in(1, {8, 100});  // the next frame's first list, before this one's picture is looked at
+  CHECK(watch->own(1280, 720).begun);
+}
+
+TEST_CASE("depth watch: a picture made later is the game's own as soon as it is used, and one left behind no more (D560)") {
+  const auto watch = std::make_unique<DepthWatch>();
+  const auto like = [](std::uint64_t width, std::uint32_t height) {
+    DepthLike out = kMain;
+    out.width = width;
+    out.height = height;
+    return out;
+  };
+  const auto frames = [&](DepthName name, const DepthLike& one, int count) {
+    for (int i = 0; i < count; ++i) {
+      watch->changed(1, name, one, {kDepthWrite, kPixelRead, 0, false});
+      watch->changed(1, name, one, {kPixelRead, kDepthWrite, 0, false});
+      watch->submitted(std::vector<DepthName>{1});
+      watch->presented();
+    }
+  };
+  frames(0x1000, like(1920, 1080), 500);
+  CHECK(watch->own(1920, 1080).name == 0x1000);
+  // The game goes to a smaller picture, as its settings are changed: the old one is never named again.
+  frames(0x2000, like(1280, 720), 61);
+  CHECK(watch->own(1920, 1080).name == 0x2000);
+  CHECK(watch->own(1920, 1080).alike == 61);
+  // And one made up to the next 16 of the display's size, whose part that is used is told.
+  frames(0x3000, like(1920, 1088), 10);
+  const DepthOwn own = watch->own(1920, 1080);
+  CHECK(own.name == 0x3000);
+  CHECK(own.wide == 1);
+  CHECK(own.high == doctest::Approx(1080.0 / 1088));
+  CHECK(watch->own(1920, 1072).name == 0);  // a whole 16 more is another size
+}
+
+TEST_CASE("depth watch: a list handed in long after it was recorded puts that frame in doubt (D560)") {
+  const auto watch = std::make_unique<DepthWatch>();
+  constexpr DepthName kPicture = 0x1000;
+  const auto frames = [&](int count) {
+    for (int i = 0; i < count; ++i) {
+      watch->changed(1, kPicture, kMain, {kDepthWrite, kPixelRead, 0, false});
+      watch->changed(1, kPicture, kMain, {kPixelRead, kDepthWrite, 0, false});
+      watch->submitted(std::vector<DepthName>{1});
+      watch->presented();
+    }
+  };
+  frames(20);
+  watch->changed(2, kPicture, kMain, {kDepthWrite, kPixelRead, 0, false});  // recorded, and put aside
+  frames(20);
+  CHECK(watch->own(1280, 720).alike == 40);
+  CHECK_FALSE(watch->waiting());
+  CHECK(watch->heeds());
+  CHECK(watch->told().lost == 1);
+  watch->submitted(std::vector<DepthName>{2});
+  frames(1);
+  CHECK(watch->own(1280, 720).alike == 0);
+  frames(40);
+  CHECK(watch->own(1280, 720).alike == 40);
+  CHECK_FALSE(watch->heeds());
+  // Recorded anew it is a list like any other; and a name kept gives way to those that are needed.
+  watch->changed(2, kPicture, kMain, {kDepthWrite, kPixelRead, 0, false});
+  frames(10);
+  watch->changed(2, kPicture, kMain, {kDepthWrite, kPixelRead, 0, false});
+  watch->changed(2, kPicture, kMain, {kPixelRead, kDepthWrite, 0, false});
+  watch->submitted(std::vector<DepthName>{2});
+  frames(1);
+  CHECK(watch->own(1280, 720).alike == 51);
+  for (int round = 0; round < 3; ++round) {
+    for (DepthName list = 1000; list < 1000 + DepthWatch::kLists; ++list) {
+      watch->changed(list + static_cast<DepthName>(round) * 1000, kPicture, kMain, {kDepthWrite, kPixelRead, 0, false});
+    }
+    for (int i = 0; i < 9; ++i) {
+      watch->presented();
+    }
+  }
+  CHECK(watch->told().lost == 2 + 3 * DepthWatch::kLists);  // each found room, and was given up in its turn
+  for (int i = 0; i < 300; ++i) {
+    watch->presented();
+  }
+  CHECK_FALSE(watch->heeds());
 }
 
 TEST_CASE("depth watch: allocates nothing, and its states have names") {

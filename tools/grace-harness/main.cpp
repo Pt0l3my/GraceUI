@@ -19364,6 +19364,90 @@ class DepthScene {
   D3D12_RESOURCE_STATES state_ = D3D12_RESOURCE_STATE_DEPTH_WRITE;
 };
 
+// The player, a trunk, a head, two legs and an arm, in the middle, and the camera turned about them so that the person is
+// seen beside them.
+const std::vector<GraceUiCapsule> kPlayer = {{{0, 0.95f, 0}, {0, 1.35f, 0}, 0.17f},
+                                             {{0, 1.55f, 0}, {0, 1.68f, 0}, 0.11f},
+                                             {{0.1f, 0.1f, 0}, {0.1f, 0.9f, 0}, 0.08f},
+                                             {{-0.1f, 0.1f, 0}, {-0.1f, 0.9f, 0}, 0.08f},
+                                             {{0.27f, 1.35f, 0}, {0.3f, 0.9f, 0}, 0.06f}};
+GraceUiPlace stall_with_player(float orbit, std::uint64_t number) {
+  GraceUiPlace p = stall_place(orbit, number);
+  p.object_size = 1.0f;
+  p.front = kPlayer.data();
+  p.front_count = static_cast<std::uint32_t>(kPlayer.size());
+  p.front_size = sizeof(GraceUiCapsule);
+  return p;
+}
+
+// The game goes to another device while the test reads (L3): nothing of the test's keeps the old one.
+void run_depth_read_device(const std::wstring& dll) {
+  g_keep_settings = true;
+  const std::wstring file = settings_file_of(dll);
+  CreateDirectoryW(file.substr(0, file.find_last_of(L'\\')).c_str(), nullptr);
+  const HANDLE out =
+      CreateFileW(file.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+  const std::string kept = R"({"values": {"ui.trial.depth_read": true}})";
+  DWORD written = 0;
+  if (out != INVALID_HANDLE_VALUE) {
+    WriteFile(out, kept.data(), static_cast<DWORD>(kept.size()), &written, nullptr);
+    CloseHandle(out);
+  }
+  Game first(false, 1920, 1080);
+  ID3D12Device* const old_device = first.device();
+  old_device->AddRef();
+  {
+    DepthScene scene(first);
+    first.destroy_swap_chain();
+    const ULONG without_chain = references(old_device);
+    first.create_swap_chain();
+    GraceUi grace;
+    if (!grace.load(dll)) {
+      fatal("graceui.dll did not load, or lacks the test exports");
+    }
+    const GraceUiApi1* table = grace.table();
+    if (table == nullptr) {
+      fatal("no table");
+    }
+    const Connected mine = connect(table, request_for("stall-mod", GRACEUI_VERSION_PACK(0, 2, 207), "Stall mod",
+                                                      "panels input world-panels list-panels world-object world-front"));
+    HarnessMod mod{table, mine.answer.consumer, 0};
+    std::uint64_t stall = 0;
+    mod.panel(GRACEUI_LAYER_PANEL, GRACEUI_ANCHOR_TOP_LEFT, 60, 80, 200, 100, GRACEUI_PANEL_TAKES_INPUT, stall);
+    start_host(first, grace);
+    until_atlas(first, grace);
+    table->set_panel_list(mod.me, stall, kForSale, sizeof kForSale - 1);
+    table->show_panel(mod.me, stall);
+    std::uint64_t number = 0;
+    for (int i = 0; i < 1500 && !grace.logged("the depth test: the first reading"); ++i) {
+      const GraceUiPlace p = stall_with_player(30.0f, ++number);
+      table->set_panel_place(mod.me, stall, &p);
+      pump_messages();
+      scene.frame(p, 0);
+      first.frame(kInputColour, PresentWith::present);
+    }
+    const bool read = grace.logged("the depth test: the first reading");
+    const ULONG while_reading = references(old_device);
+    first.destroy_swap_chain();
+    Game second(false);
+    for (int i = 0; i < 200 && references(old_device) != without_chain; ++i) {
+      second.frame(kSecondCopy, PresentWith::present);
+      Sleep(10);
+    }
+    const ULONG after = references(old_device);
+    const bool logged = grace.logged("the depth test let go of the game's Direct3D 12 device");
+    check(written == kept.size() && read && while_reading > without_chain && after == without_chain && logged,
+          "depth test: a game that goes to another device",
+          "the first reading %s; the old device's references besides the swap chain's: %lu before GraceUI, %lu while it "
+          "read, %lu once the game moved on; %s",
+          read ? "told" : "NOT TOLD", static_cast<unsigned long>(without_chain), static_cast<unsigned long>(while_reading),
+          static_cast<unsigned long>(after), logged ? "logged" : "NOT LOGGED");
+    grace.print_log();
+  }
+  old_device->Release();
+  DeleteFileW(file.c_str());
+}
+
 void run_depth_read(const std::wstring& dll) {
   SetEnvironmentVariableW(L"GRACEUI_TEST_DEPTH_MS", L"1500");  // a line so often, in a player's build each 10 s
   Game game(false, 1920, 1080);
@@ -19390,13 +19474,6 @@ void run_depth_read(const std::wstring& dll) {
   DepthScene scene(game);
   const ULONG references = scene.references();
 
-  // The player, a trunk, a head, two legs and an arm, at the middle; the camera turned about them so that the person is
-  // seen beside them.
-  const std::vector<GraceUiCapsule> rods = {{{0, 0.95f, 0}, {0, 1.35f, 0}, 0.17f},
-                                            {{0, 1.55f, 0}, {0, 1.68f, 0}, 0.11f},
-                                            {{0.1f, 0.1f, 0}, {0.1f, 0.9f, 0}, 0.08f},
-                                            {{-0.1f, 0.1f, 0}, {-0.1f, 0.9f, 0}, 0.08f},
-                                            {{0.27f, 1.35f, 0}, {0.3f, 0.9f, 0}, 0.06f}};
   std::uint64_t number = 0;
   float orbit = 30.0f;
   float turning = 0.0f;  // degrees a frame
@@ -19405,11 +19482,7 @@ void run_depth_read(const std::wstring& dll) {
   const auto play = [&](int count) {
     for (int i = 0; i < count; ++i) {
       orbit += turning;
-      GraceUiPlace p = stall_place(orbit, ++number);
-      p.object_size = 1.0f;
-      p.front = rods.data();
-      p.front_count = static_cast<std::uint32_t>(rods.size());
-      p.front_size = sizeof(GraceUiCapsule);
+      const GraceUiPlace p = stall_with_player(orbit, ++number);
       table->set_panel_place(mod.me, stall, &p);
       pump_messages();
       scene.frame(p, aside, restless && i % 2 == 0);
@@ -19499,9 +19572,19 @@ void run_depth_read(const std::wstring& dll) {
   }
   turning = 0;
   const std::size_t lines = grace.times_logged("the depth test: ");
-  play_until("the depth test: ", lines + 2, 600);
-  const bool moved = !has("doesn't fit") && has("0 of 0 with the camera still, ");
-  check(moved, "depth test: and as the camera turns", "%s", moved ? "every reading fits" : "NOT EVERY READING FITS");
+  play_until("the depth test: ", lines + 1, 600);
+  const bool moved = !has("doesn't fit") && has("; with the camera still 0 of 0 fit, as it moved ");
+  // And fast, a degree and more a frame: by the person alone, since the player stays where they are on the display.
+  turning = 1.4f;
+  for (int i = 0; i < 20 && !has("; as it turned fast, the person going up to "); ++i) {
+    play(20);
+    turning = -turning;
+  }
+  turning = 0;
+  const bool fast = has("; as it turned fast, the person going up to ");
+  play(60);
+  check(moved && fast, "depth test: and as the camera turns", "slowly: %s; fast: %s",
+        moved ? "every reading fits" : "NOT EVERY READING FITS", fast ? "told of the person" : "NOT TOLD");
 
   // 3. While the frames leave the picture now one way, now another, it isn't read.
   restless = true;
@@ -24250,6 +24333,9 @@ int wmain(int argc, wchar_t** argv) {
   } else if (scenario == L"depth-trial-beside") {
     std::printf("-- scenario: the depth trial beside a mod that stands in D3D12CreateDevice (D552, D457)\n");
     run_depth_trial_beside(dll);
+  } else if (scenario == L"depth-read-device") {
+    std::printf("-- scenario: the depth test, and a game that goes to another device (D560, L3)\n");
+    run_depth_read_device(dll);
   } else if (scenario == L"depth-read") {
     std::printf("-- scenario: a few points of the game's depth picture read, from the switch to the log (D560)\n");
     run_depth_read(dll);
@@ -24312,7 +24398,7 @@ int wmain(int argc, wchar_t** argv) {
             L"examples", L"examples-reversed", L"absent", L"menu", L"menu-mouse", L"menu-recentred", L"menu-taken", L"menu-taken-dinput", L"menu-cursor", L"menu-focus-ring", L"menu-pad", L"menu-away", L"menu-space", L"desktop", L"desktop-kept", L"menu-map", L"menu-graph", L"pictures", L"panel-picture", L"hdr", L"hdr-auto", L"hdr-generator", L"game-space", L"game-space-generator", L"game-space-start", L"game-space-start-hdr", L"game-space-soon",
             L"game-space-by-mod", L"game-space-by-mod-soon", L"game-space-beside", L"game-space-beside-hdr", L"game-space-beside-generator",
             L"game-space-beside-generator-hdr", L"menu-flow", L"typing", L"master", L"slow", L"choose", L"place", L"place-windowed", L"find", L"words", L"editor", L"spike", L"spike-after",
-            L"holder-events", L"pointer", L"open-page", L"settings", L"deck", L"display", L"face-edges", L"face-sizes", L"face-sizes-room", L"quiet", L"standing", L"wares", L"object", L"pointer-list", L"front", L"depth-trial", L"depth-trial-beside", L"depth-read", L"answers", L"goods-taps", L"chords", L"bindings", L"hotkey-pause", L"wake", L"on-present", L"frame-times", L"heap-guard", L"heap-guard-off", L"process-end"}) {
+            L"holder-events", L"pointer", L"open-page", L"settings", L"deck", L"display", L"face-edges", L"face-sizes", L"face-sizes-room", L"quiet", L"standing", L"wares", L"object", L"pointer-list", L"front", L"depth-trial", L"depth-trial-beside", L"depth-read", L"depth-read-device", L"answers", L"goods-taps", L"chords", L"bindings", L"hotkey-pause", L"wake", L"on-present", L"frame-times", L"heap-guard", L"heap-guard-off", L"process-end"}) {
         run(child_scenario, dll, this_program());
         if (std::wstring_view(child_scenario) == L"copy-beside-mod-reversed") {
           DeleteFileW((folder_of_this_program() + L"GraceUI\\graceui.dll").c_str());  // its GraceUI\ copy (D244)

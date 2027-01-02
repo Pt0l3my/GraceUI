@@ -133,6 +133,18 @@ DepthPoints depth_points(const WorldScreen& s, float display_width, float displa
   return out;
 }
 
+bool depth_person(const WorldScreen& s, float display_height, float& x, float& y) noexcept {
+  const WorldPlace& place = s.seen;
+  const Vec3 to = place.beside + place.world_up * (place.height / 2) - place.camera;
+  const float depth = dot(to, place.forward);
+  if (depth < kNearest || !(display_height > 0)) {
+    return false;
+  }
+  x = dot(to, place.right) * s.lens / depth / display_height;
+  y = -dot(to, place.up) * s.lens / depth / display_height;
+  return true;
+}
+
 DepthFit depth_fit(const DepthPoints& points, std::span<const float> read) noexcept {
   DepthFit out;
   const std::size_t count = std::min({static_cast<std::size_t>(points.count), read.size(), points.at.size()});
@@ -184,6 +196,18 @@ DepthFit depth_fit(const DepthPoints& points, std::span<const float> read) noexc
     }
   }
   const float middle = cells != 0 ? some[cells / 2] : 0;
+  const auto away_at = [&](DepthPoint::On on) {
+    std::size_t n = 0;
+    for (std::size_t i = 0; i < count; ++i) {
+      if (points.at[i].on == on) {
+        some[n++] = points.at[i].away;
+      }
+    }
+    return median(std::span<float>(some.data(), n));
+  };
+  out.apart_m = out.person != 0 && out.person != out.known
+                    ? std::fabs(away_at(DepthPoint::On::person) - away_at(DepthPoint::On::figure))
+                    : 0.0f;
   if (out.known < kFewest) {
     return out;
   }
@@ -211,9 +235,28 @@ DepthFit depth_fit(const DepthPoints& points, std::span<const float> read) noexc
   return out;
 }
 
-bool depth_fits(const DepthFit& fit) noexcept {
-  return fit.any && fit.known >= 8 && fit.agree * 10 >= fit.known * 9 && fit.different >= 16 && fit.near_m > kNearLeast &&
-         fit.near_m < kNearMost;
+DepthVerdict depth_person_found(const DepthFit& fit) noexcept {
+  if (fit.different < kDepthScene) {
+    return DepthVerdict::no;
+  }
+  if (!fit.any || fit.person < kDepthPerson) {
+    return DepthVerdict::unknown;
+  }
+  return fit.person_agree * 5 >= fit.person * 4 ? DepthVerdict::yes : DepthVerdict::no;
+}
+
+DepthVerdict depth_verdict(const DepthFit& fit) noexcept {
+  if (fit.different < kDepthScene) {
+    return DepthVerdict::no;
+  }
+  const std::uint32_t figure = fit.known - fit.person;
+  if (!fit.any || figure < kDepthFigure || fit.person < kDepthPerson || fit.apart_m < kDepthApart) {
+    return DepthVerdict::unknown;
+  }
+  return fit.near_m > kNearLeast && fit.near_m < kNearMost && (fit.agree - fit.person_agree) * 5 >= figure * 4 &&
+                 fit.person_agree * 5 >= fit.person * 4
+             ? DepthVerdict::yes
+             : DepthVerdict::no;
 }
 
 std::size_t depth_fit_words(const DepthFit& f, char* out, std::size_t size) noexcept {
@@ -221,7 +264,7 @@ std::size_t depth_fit_words(const DepthFit& f, char* out, std::size_t size) noex
     return 0;
   }
   const int first = std::snprintf(out, size, "%s, %.5f to %.5f with %u different depths of %zu",
-                                  f.different >= 16 ? "a scene" : "no scene", static_cast<double>(f.least),
+                                  f.different >= kDepthScene ? "a scene" : "no scene", static_cast<double>(f.least),
                                   static_cast<double>(f.most), f.different, kDepthAcross * kDepthDown);
   std::size_t at = std::min(static_cast<std::size_t>(std::max(first, 0)), size - 1);
   if (f.unusable != 0) {
@@ -232,11 +275,11 @@ std::size_t depth_fit_words(const DepthFit& f, char* out, std::size_t size) noex
     const int more = std::snprintf(
         out + at, size - at,
         "; the nearest is %d; near distance %.4f m (the figure's %.4f, the person's %.4f); %u of %u known points within "
-        "%.0f cm, %.0f cm off at the middle of them, the person's %u of %u; the nearest of the grid %.1f m, its middle "
-        "%.1f m",
+        "%.0f cm, %.0f cm off at the middle of them, the person's %u of %u, who is %.1f m from the figure in depth; the "
+        "nearest of the grid %.1f m, its middle %.1f m",
         f.reversed ? 1 : 0, static_cast<double>(f.near_m), static_cast<double>(f.near_figure),
         static_cast<double>(f.near_person), f.agree, f.known, static_cast<double>(kDepthAgree * 100),
-        static_cast<double>(f.off_m * 100), f.person_agree, f.person, static_cast<double>(f.nearest_m),
+        static_cast<double>(f.off_m * 100), f.person_agree, f.person, static_cast<double>(f.apart_m), static_cast<double>(f.nearest_m),
         static_cast<double>(f.middle_m));
     at = std::min(at + static_cast<std::size_t>(std::max(more, 0)), size - 1);
   }

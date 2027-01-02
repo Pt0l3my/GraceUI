@@ -57,7 +57,8 @@ constinit std::atomic<std::uint32_t> g_threads{0};
 constinit std::atomic<std::uint32_t> g_round{0};  // which trial it is, counted from 1
 constinit thread_local std::uint32_t t_heard_in = 0;  // the last one this thread was heard in
 constinit std::atomic<ID3D12Device*> g_device{nullptr};  // with a reference, from the frame to take_device()
-constinit std::uint64_t g_missed_before = 0;               // the presenting thread's: g_missed at the last frame
+constinit std::uint64_t g_missed_before = 0;               // the presenting thread's: g_missed at the last frame,
+constinit bool g_frame_told = false;                       // and whether this frame was told to the book
 
 // The picture the depth test reads (D560): which one is wanted, as the presenting thread chose it; and it itself, with a
 // reference, taken the next time the game names it in a call of its own, where it lives.
@@ -66,6 +67,7 @@ constinit std::atomic<ID3D12Resource*> g_kept{nullptr};
 
 // GraceUI's own thread's alone.
 constinit bool g_wanted = false;
+constinit bool g_switch = false;  // the listening's own switch: g_wanted is either's
 constinit bool g_over = false;  // told to its end, or refused: until the switch goes off and on again
 constinit std::uint64_t g_since = 0;
 constinit std::size_t g_told = 0;  // how many times the lines were written
@@ -144,7 +146,7 @@ void hear_change(ID3D12CommandList* list, const D3D12_RESOURCE_BARRIER& barrier)
   if (const Hold hold; hold) {
     g_book->watch.changed(name_of(list), name, like,
                     {before, after, change.Subresource, (barrier.Flags & D3D12_RESOURCE_BARRIER_FLAG_BEGIN_ONLY) != 0});
-    g_waiting.store(g_book->watch.waiting(), std::memory_order_relaxed);
+    g_waiting.store(g_book->watch.heeds(), std::memory_order_relaxed);
   }
 }
 
@@ -336,18 +338,20 @@ void submitted(ID3D12CommandQueue* queue, UINT count, ID3D12CommandList* const* 
     if (const Hold hold; hold) {
       g_book->watch.submitted(std::span<const DepthName>(names.data(), some),
                               DepthHand{name_of(queue), GetCurrentThreadId()});
-      g_waiting.store(g_book->watch.waiting(), std::memory_order_relaxed);
+      g_waiting.store(g_book->watch.heeds(), std::memory_order_relaxed);
     }
   }
 }
 
 void frame(ID3D12Device* device) noexcept {
+  g_frame_told = false;
   if (listening.load(std::memory_order_acquire)) {
     if (const Hold hold; hold) {
       const std::uint64_t missed = g_missed.load(std::memory_order_relaxed);
       g_book->watch.presented(g_unnamed_now.exchange(false, std::memory_order_acq_rel) || missed != g_missed_before);
       g_missed_before = missed;
-      g_waiting.store(g_book->watch.waiting(), std::memory_order_relaxed);
+      g_frame_told = true;
+      g_waiting.store(g_book->watch.heeds(), std::memory_order_relaxed);
     }
   } else if (device != nullptr && wants_device.load(std::memory_order_relaxed) &&
              wants_device.exchange(false, std::memory_order_acq_rel)) {
@@ -364,26 +368,30 @@ Own own(ID3D12CommandQueue* queue, std::uint32_t width, std::uint32_t height, in
   if (!listening.load(std::memory_order_acquire)) {
     return out;
   }
+  ID3D12Resource* const kept = g_kept.load(std::memory_order_acquire);
+  out.why = Why::in_use;
+  if (!g_frame_told) {
+    return out;  // what the book has is the frame before's
+  }
   if (const Hold hold(false); hold) {
     out.is = g_book->watch.own(width, height, after);
   } else {
-    out.why = Why::in_use;
     return out;
   }
   const DepthName name = out.is.name;
+  out.stale = kept != nullptr && (name_of(kept) != name || !out.is.in_last);
   if (name == 0) {
     out.why = Why::none_like_it;
   } else if (!out.is.in_last) {
     out.why = Why::not_in_frame;
-  } else if (!out.is.by_one || out.is.by != DepthHand{name_of(queue), GetCurrentThreadId()}) {
+  } else if (out.is.begun || out.is.by != DepthHand{name_of(queue), GetCurrentThreadId()}) {
     out.why = Why::not_ours;
   } else if (out.is.alike < kSure || out.is.state == grace::draw::kStateUnknown) {
     out.why = Why::not_alike;
   } else if (out.is.state != grace::draw::kDepthWrite && (out.is.state & D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE) == 0) {
     out.why = Why::other_use;
-  } else if (ID3D12Resource* const kept = g_kept.load(std::memory_order_acquire); name_of(kept) != name) {
+  } else if (name_of(kept) != name) {
     out.why = Why::not_held;
-    out.picture = kept;
     if (kept == nullptr) {
       g_keep.store(name, std::memory_order_release);
     }
@@ -401,12 +409,19 @@ ID3D12Resource* let_go() noexcept {
 
 // ---- GraceUI's own thread.
 
-void want(bool on) noexcept {
-  if (on == g_wanted) {
+void want(bool on, bool reading) noexcept {
+  const bool anew = on && !g_switch && g_over;  // the last one's time was up, and the depth test alone had kept it wanted
+  g_switch = on;
+  const bool either = on || reading;
+  if (either == g_wanted) {
+    if (anew) {
+      g_over = false;
+      wants_device.store(true, std::memory_order_release);
+    }
     return;
   }
-  g_wanted = on;
-  if (on) {
+  g_wanted = either;
+  if (either) {
     wants_device.store(true, std::memory_order_release);
     return;
   }

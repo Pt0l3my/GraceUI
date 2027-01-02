@@ -79,11 +79,14 @@ struct DepthPicture {
     std::uint64_t frames = 0;
   };
   std::array<End, 4> ends{};            // the state each frame left it in, and how many frames did
-  std::uint64_t alike = 0;              // the last frames that all left it in `end`, with nothing in doubt (D560)
+  std::uint64_t alike = 0;              // the last frames that all left it in `end`, by one hand, nothing in doubt (D560)
   std::uint32_t end = kStateUnknown;    // where the last frame that changed it left it
   bool in_last = false;                 // the last frame changed it
   DepthHand by;                         // who handed its changes in, in that frame
   bool by_one = true;                   // and nobody else did
+  DepthHand by_was;                     // ... and in the one before that changed it
+  std::uint64_t born = 0;               // the frames there had been when it was first heard of
+  std::uint64_t last_frame = 0;         // the last one that changed it
   bool touched = false;                 // in the frame being handed in
   bool open = false;                    // a split barrier of its depth has begun and not ended
   bool doubt = false;                   // in this frame: a change that didn't follow on, or its memory changed hands
@@ -123,8 +126,10 @@ struct DepthOwn {
   std::uint32_t state = kStateUnknown;
   std::uint64_t alike = 0;
   bool in_last = false;
+  bool begun = false;  // the next frame's changes have begun to be handed in already
   DepthHand by;
-  bool by_one = true;
+  float wide = 1;  // the part of it, across and down, that the display's picture takes
+  float high = 1;
 };
 
 class DepthWatch {
@@ -145,14 +150,18 @@ class DepthWatch {
   void changed(DepthName list, DepthName picture, const DepthLike& like, const DepthChange& change) noexcept;
   // An aliasing barrier, either side of which may be 0 (it doesn't say).
   void aliased(DepthName before, DepthName after) noexcept;
-  // The lists handed to a queue, in order: what they recorded is now done.
+  // The lists handed to a queue, in order: what they recorded is now done. One handed in after it was given up puts the
+  // frame in doubt. One handed in twice can't be told from one that was recorded anew with nothing in it: a limit.
   void submitted(std::span<const DepthName> lists, const DepthHand& by = {}) noexcept;
-  bool waiting() const noexcept { return list_count_ != 0; }
+  bool waiting() const noexcept { return list_count_ != given_up_; }
+  // Whether submitted() has anything to look for.
+  bool heeds() const noexcept { return list_count_ != 0; }
   // The game shows a frame. `missed`: a change may have gone unheard since the last.
   void presented(bool missed = false) noexcept;
-  // The game's own picture of the scene, on a display of this size: one a shader may read, changed in most frames, of the
-  // display's shape and at least a quarter as high. Of several the largest, then the one changed the most; `after` so
-  // many others, for who has looked at those.
+  // The game's own picture of the scene, on a display of this size: one a shader may read, changed in most frames since it
+  // is there and in the last second, and either of the display's shape, no higher and at least a quarter as high, or the
+  // display's size up to the next 16. Of several the largest, then the one changed the most; `after` so many others, for
+  // who has looked at those.
   DepthOwn own(std::uint32_t width, std::uint32_t height, int after = 0) const noexcept;
   // Everything forgotten, for a trial that begins anew.
   void clear() noexcept;
@@ -171,11 +180,13 @@ class DepthWatch {
     std::uint64_t frame = 0;  // the last one it was recorded in
     std::uint16_t first = kNone;
     std::uint16_t last = kNone;
+    bool given_up = false;  // recorded long ago and never handed in: its name alone is kept, for a while
   };
   int find(DepthName picture) const noexcept;
   int keep(DepthName picture, const DepthLike& like) noexcept;
   List* list_of(DepthName list) noexcept;
-  std::uint32_t give_up(List& list) noexcept;  // its places free, and itself gone; how many they were
+  std::uint32_t free_places(List& list) noexcept;  // how many they were
+  void forget(List& list) noexcept;                // its places free, and itself gone
   void done(const Waiting& change, std::uint8_t list, const DepthHand& by) noexcept;
   void no_more_waiting() noexcept;
 
@@ -185,6 +196,7 @@ class DepthWatch {
   std::array<Waiting, kWaiting> waiting_{};
   std::array<List, kLists> lists_waiting_{};
   int list_count_ = 0;
+  int given_up_ = 0;              // of those
   int list_last_ = 0;             // the one asked for last: a thread records many changes in one
   std::uint16_t free_ = kNone;    // the first free place of those used before
   std::uint16_t used_ = 0;        // and how many were ever used

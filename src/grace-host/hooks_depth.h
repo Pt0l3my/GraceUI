@@ -25,9 +25,11 @@ inline constinit std::atomic<bool> listening{false};     // the detours and the 
 inline constinit std::atomic<bool> wants_device{false};  // the trial begins with the next frame's device
 
 // ---- GraceUI's own thread.
-void want(bool on) noexcept;  // the switch as it stands, or the depth test's
-// The depth test (D560) goes by what is heard: while it lasts the listening goes on past its own end, and one that was
-// over begins anew.
+// The switch as it stands, and whether the depth test's is on, which listens too. Each turned on begins a trial anew if
+// the last is over.
+void want(bool on, bool reading) noexcept;
+// The depth test (D560) runs, or is over: it goes by what is heard, so that while it runs the listening goes on past its
+// own end.
 void for_reading(bool on) noexcept;
 // The device the last frame was drawn with, with a reference of the caller's, once the trial has asked for it; else null.
 ID3D12Device* take_device() noexcept;
@@ -42,23 +44,25 @@ void say(const char* what, const char* text) noexcept;
 void frame(ID3D12Device* device) noexcept;
 
 // The game's own depth picture as the frame just told leaves it, for the depth test (D560, depth_read.h): right after
-// frame(), on the same thread. Only if there is no doubt about it: every change of it in this frame was handed in by this
-// thread and to this queue, and so many frames have left it alike that the next word about it can only be the game's.
+// frame(), on the same thread. Only if there is no doubt about it: this frame was told whole; so many frames have left it
+// alike, every change of it in all of them heard, following on the last and handed in by this thread and to this queue, so
+// that nobody can have another word meanwhile; and none of the next frame's has been handed in.
 inline constexpr std::uint64_t kSure = 30;  // frames
 enum class Why : std::uint8_t {
   sure,
   not_listening,
-  in_use,         // another thread had the book at this moment
+  in_use,         // another thread had the book at this moment, or as the frame was to be told
   none_like_it,   // no picture is like the game's own
   not_in_frame,   // this frame didn't change it
-  not_ours,       // its changes came by another thread or another queue
-  not_alike,      // its last frames didn't all leave it alike, or something about it went unheard or unnamed
+  not_ours,       // its changes came by another thread or another queue, or the next frame's have begun
+  not_alike,      // its last frames didn't all leave it alike and by one hand, or something about it went unheard
   other_use,      // it is left neither to be written nor to be read by a pixel's shader: who uses it next nobody knows
-  not_held,       // the game hasn't named it since it was chosen; `picture`: another is kept, to be let go first
+  not_held,       // the game hasn't named it since it was chosen
 };
 struct Own {
   Why why = Why::not_listening;
-  ID3D12Resource* picture = nullptr;  // with a reference this file keeps, until let_go
+  ID3D12Resource* picture = nullptr;  // the one to read, with a reference this file keeps until let_go
+  bool stale = false;                 // it keeps another than the game's own, or one the game no longer uses: let_go
   grace::draw::DepthOwn is;
 };
 // On a display of this size; `after`: not that one but so many further on (DepthWatch::own).

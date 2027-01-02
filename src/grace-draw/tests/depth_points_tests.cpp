@@ -111,7 +111,7 @@ std::string words_of(const DepthFit& fit) {
 }
 
 TEST_CASE("the known points fit the scene's own depths, whichever way they are written (D560)") {
-  for (const float orbit : {20.0f, 35.0f, -35.0f, 60.0f, -75.0f}) {
+  for (const float orbit : {20.0f, 35.0f, -35.0f, 60.0f, -60.0f}) {
     for (const bool reversed : {false, true}) {
       for (const float near_m : {0.02f, 0.05f, 0.3f}) {
         CAPTURE(orbit);
@@ -124,7 +124,7 @@ TEST_CASE("the known points fit the scene's own depths, whichever way they are w
         CHECK(on(points, DepthPoint::On::grid) == kDepthAcross * kDepthDown);
         const DepthFit fit = depth_fit(points, read_of(points, p, reversed, near_m));
         CAPTURE(words_of(fit));
-        CHECK(depth_fits(fit));
+        CHECK(depth_verdict(fit) == DepthVerdict::yes);
         CHECK(fit.reversed == reversed);
         CHECK(fit.near_m == doctest::Approx(near_m).epsilon(0.03));
         CHECK(fit.near_figure == doctest::Approx(near_m).epsilon(0.03));
@@ -171,13 +171,13 @@ TEST_CASE("a picture of another moment, another camera or of nothing is told fro
   const WorldPlace p = talk(35);
   const DepthPoints points = depth_points(screen_of(p), kWide, kHigh);
   // Some frames old while the camera turned, or the player somewhere else.
-  CHECK_FALSE(depth_fits(depth_fit(points, read_of(points, talk(15), true, 0.05f))));
+  CHECK(depth_verdict(depth_fit(points, read_of(points, talk(15), true, 0.05f))) == DepthVerdict::no);
   WorldPlace gone = p;
   for (Capsule& rod : gone.front.at) {
     rod.a.x += 3;
     rod.b.x += 3;
   }
-  CHECK_FALSE(depth_fits(depth_fit(points, read_of(points, gone, true, 0.05f))));
+  CHECK(depth_verdict(depth_fit(points, read_of(points, gone, true, 0.05f))) == DepthVerdict::no);
   // A few of the figure's points off it, as where a cloak ends: still told by the nearest being 1, never by a camera whose
   // near distance is metres away, which would fit any numbers as small as these.
   std::vector<float> some = read_of(points, p, true, 0.05f);
@@ -187,23 +187,23 @@ TEST_CASE("a picture of another moment, another camera or of nothing is told fro
     }
   }
   const DepthFit partly = depth_fit(points, some);
-  CHECK_FALSE(depth_fits(partly));
+  CHECK(depth_verdict(partly) == DepthVerdict::no);
   CHECK(partly.reversed);
   CHECK(partly.near_m == doctest::Approx(0.05f).epsilon(0.03));
   // All of one depth, as a picture just cleared is; words for it.
   for (const float same : {0.0f, 0.5f, 1.0f}) {
     const DepthFit fit = depth_fit(points, std::vector<float>(points.count, same));
-    CHECK_FALSE(depth_fits(fit));
+    CHECK(depth_verdict(fit) == DepthVerdict::no);
     CHECK(fit.different == 1);
     CHECK(words_of(fit).starts_with("no scene, "));
   }
   // No depths at all.
   const DepthFit none = depth_fit(points, std::vector<float>(points.count, std::numeric_limits<float>::quiet_NaN()));
-  CHECK_FALSE(depth_fits(none));
+  CHECK(depth_verdict(none) == DepthVerdict::no);
   CHECK(none.unusable == points.count);
   CHECK(words_of(none).find("no depth at all") != std::string::npos);
   // Fewer numbers than points, and a room too small for the words.
-  CHECK_FALSE(depth_fits(depth_fit(points, std::vector<float>(2, 0.5f))));
+  CHECK(depth_verdict(depth_fit(points, std::vector<float>(2, 0.5f))) == DepthVerdict::no);
   char little[8];
   CHECK(depth_fit_words(none, little, sizeof little) == 7);
   CHECK(depth_fit_words(none, nullptr, 0) == 0);
@@ -211,6 +211,74 @@ TEST_CASE("a picture of another moment, another camera or of nothing is told fro
   CAPTURE(words);
   CHECK(words.starts_with("a scene, "));
   CHECK(words.find("the nearest is 1; near distance 0.05") != std::string::npos);
+}
+
+// The player by fifteen rods, as EldenNet gives them: many more points than the person's.
+WorldPlace fifteen(float orbit) {
+  WorldPlace p = talk(orbit);
+  for (std::uint32_t i = 5; i < 15; ++i) {
+    const float up = 0.1f + 0.12f * static_cast<float>(i - 5);
+    p.front.at[i] = Capsule{Vec3{i % 2 == 0 ? 0.12f : -0.12f, up, 0.02f}, Vec3{i % 2 == 0 ? 0.14f : -0.14f, up + 0.1f, 0}, 0.06f};
+  }
+  p.front.count = 15;
+  return p;
+}
+
+TEST_CASE("a wall behind the player passes for nobody: both of them have to fit (D560)") {
+  const WorldPlace p = fifteen(30);
+  const DepthPoints points = depth_points(screen_of(p), kWide, kHigh);
+  const std::uint32_t figure = on(points, DepthPoint::On::figure);
+  REQUIRE(figure >= 30);
+  REQUIRE(on(points, DepthPoint::On::person) >= 3);
+  CHECK(depth_verdict(depth_fit(points, read_of(points, p, true, 0.05f))) == DepthVerdict::yes);
+  // The same scene with nobody in it: the figure's points all agree with a camera of another near distance.
+  WorldPlace empty = p;
+  empty.front = Front{};
+  empty.beside = Vec3{500, 0, 0};
+  std::vector<float> wall = read_of(points, empty, true, 0.05f);
+  for (std::uint32_t i = 0; i < points.count; ++i) {
+    if (points.at[i].on != DepthPoint::On::grid) {
+      wall[i] = 0.05f / 30;  // one flat wall behind the two
+    }
+  }
+  const DepthFit fit = depth_fit(points, wall);
+  CHECK(fit.agree * 10 >= fit.known * 8);
+  CHECK(depth_verdict(fit) == DepthVerdict::no);
+  CHECK(depth_person_found(fit) == DepthVerdict::no);
+}
+
+TEST_CASE("where too little is known the answer is that, not no (D560)") {
+  const auto verdict = [](const WorldPlace& p) {
+    const DepthPoints points = depth_points(screen_of(p), kWide, kHigh);
+    return depth_verdict(depth_fit(points, read_of(points, p, true, 0.05f)));
+  };
+  WorldPlace bare = talk(35);
+  bare.front = Front{};
+  CHECK(verdict(bare) == DepthVerdict::unknown);  // a mod that gives no figure
+  WorldPlace alone = talk(35);
+  alone.beside = Vec3{-9, 0, 0};
+  CHECK(verdict(alone) == DepthVerdict::unknown);  // the person off the display
+  CHECK(verdict(talk(-75)) == DepthVerdict::unknown);  // seen from the side: about as far away as each other
+  CHECK(verdict(talk(35)) == DepthVerdict::yes);
+}
+
+TEST_CASE("how far the person goes on the display says how fast the picture changes (D560)") {
+  float x = 0;
+  float y = 0;
+  float then_x = 0;
+  float then_y = 0;
+  REQUIRE(depth_person(screen_of(talk(30)), kHigh, x, y));
+  REQUIRE(depth_person(screen_of(talk(31)), kHigh, then_x, then_y));
+  const Vec3 middle{0, 1.75f / 2, 2};
+  const WorldPlace p = talk(30);
+  const Vec3 to{middle.x - p.camera.x, middle.y - p.camera.y, middle.z - p.camera.z};
+  const float z = to.x * p.forward.x + to.y * p.forward.y + to.z * p.forward.z;
+  CHECK(x == doctest::Approx((to.x * p.right.x + to.z * p.right.z) / z / 2 / std::tan(p.fov_y / 2)).epsilon(0.001));
+  CHECK(std::fabs(then_x - x) > 0.002f);  // two pixels of 1080 and more for a degree
+  CHECK(std::fabs(then_x - x) < 0.02f);
+  WorldPlace behind = p;
+  behind.beside = Vec3{-p.forward.x * 20, 0, -p.forward.z * 20};
+  CHECK_FALSE(depth_person(screen_of(behind), kHigh, x, y));
 }
 
 TEST_CASE("the depth test's points and sums allocate nothing (D560)") {
@@ -227,7 +295,7 @@ TEST_CASE("the depth test's points and sums allocate nothing (D560)") {
     counts = counting.counts();
   }
   CHECK(counts.allocations == 0);
-  CHECK(depth_fits(fit));
+  CHECK(depth_verdict(fit) == DepthVerdict::yes);
 }
 
 }  // namespace

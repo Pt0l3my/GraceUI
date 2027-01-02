@@ -4242,10 +4242,11 @@ of a version.
 - **What it needs of you** is there already: a floating menu with the player's rods in its place. The person's place and
   height are used too.
 - **The step for the next round's list:** open GraceUI with F5, go to GraceUI › Compatibility, turn on "Read the depth
-  picture" and close with Esc. Talk to somebody until the floating menu stands beside them. Stand still for half a minute
-  with your character and the person in the picture, then turn the camera slowly round for half a minute with the right
-  button held. Play on as you like: it ends by itself after ten minutes. Nothing is seen of it. Send graceui.log; its lines
-  begin with "the depth test".
-- **From you, beside it:** the two numbers of "view_ends" in eldennet.log, for the near distance the test works out.
+  picture" and close with Esc. Talk to somebody until the floating menu stands beside them. Turn the camera so that it
+  looks over your character at the person, both of them in the picture and the person further off; leave it so for half a
+  minute. Then turn it slowly to and fro for half a minute with the right button held, and a few times fast. Play on as you
+  like: it ends by itself after ten minutes. Nothing is seen of it. Send graceui.log; its lines begin with "the depth test".
+- **What it is held against:** the near distance the test works out, against the two numbers Lodestar found in all of its 27
+  recordings, 0.0500671 and 10000 m (LIKELY).
 - **The listening trial's log was short** (D552): its book lost more changes than it kept, so what it said of the state a
   frame leaves the picture in is not proved. 0.2.207's loses none.

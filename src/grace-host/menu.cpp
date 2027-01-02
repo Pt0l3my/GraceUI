@@ -836,7 +836,7 @@ void follow_settings(State& m) {
     g_virtual_mouse.store(store.held("ui.pad.virtual_mouse") == true, std::memory_order_relaxed);
     follow_screen(store);
     const bool reads_depth = store.held("ui.trial.depth_read") == true;  // D560
-    hooks_depth::want(reads_depth || store.held("ui.trial.depth") == true);  // D552: what it reads, it hears of first
+    hooks_depth::want(store.held("ui.trial.depth") == true, reads_depth);  // D552: what is read, it hears of first
     depth_read::want(reads_depth);
     m.backdrop = backdrop_of(store);
     m.layout = store.held("ui.menu.layout") == "windowed" ? grace::desktop::Layout::windowed
