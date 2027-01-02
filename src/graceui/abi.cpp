@@ -348,7 +348,8 @@ GRACEUI_API uint32_t GraceUI_Test_GetWindow(uint64_t panel, float* out) {
 
 GRACEUI_API uint32_t GraceUI_Test_GetStanding(uint64_t panel, GraceUiTestStanding* out) {
   try {
-    return fill_sized(out, sizeof(GraceUiTestStanding), [panel](GraceUiTestStanding& full) {
+    // One from before `under` (D554) is filled as far as it goes: a consumer's tests may be built with an older header.
+    return fill_sized(out, offsetof(GraceUiTestStanding, under), [panel](GraceUiTestStanding& full) {
       grace::host::test_fill_standing(panel, full);
       return true;
     });
