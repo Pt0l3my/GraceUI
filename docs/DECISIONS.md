@@ -1556,8 +1556,19 @@ for permission for anything."
 
 ## G58
 
-**May GraceUI give the taps of a purchase, on the game's own page of goods?** · *Open since 2027-01-01 · Nothing is
-built before EldenNet's package 78 has shown what the game's page tells*
+**May GraceUI give the taps of a purchase, on the game's own page of goods?** · *(c), built behind its switch on
+2027-01-02, by the owner's wish of 2027-01-01; the owner's own yes is the switch, off until they turn it on*
+
+> "I couldn't find the buy button, and could not access sell menu" (the owner on prealpha.23), and "it seems sell menu does
+> not exist yet in floating NPC menu" (on prealpha.25, both by EldenNet's O286 and its notes of 2027-01-01)
+
+*Later, 2027-01-02 (D556, GraceUI 0.2.206).* EldenNet's O286 was widened by the owner's words to buying and selling from the
+floating screen, one piece at a press, behind a switch of its own. What this entry waited for has come for the page that
+sells: the number of the lit thing stands in the game's own page (EldenNet's K1521, Lodestar); the page that buys is read
+with prealpha.27. So (c) is built with its rules as they stand below, and **selling goes by the same rules**, one piece a
+press. Two keys came to the three: from one kind of things to the next and back, which the page that sells needs (ESG52);
+they move the light and no more. And back is pressed with the player's keys held back, as a choice is. Nothing of it works for anybody until they turn the new switch on, on Installed mods, and then only by their own
+press of the button. Several pieces at once, and buying or selling by speaking, stay questions of their own.
 
 **Question.** The owner wishes to buy from the floating screen. Since prealpha.25 its button leads into the game's own
 page, where the player buys by hand. EldenNet's plan for the rest (its
@@ -1591,7 +1602,8 @@ and can't be undone in that save, so a yes to answers shouldn't stand for it.
 **What GraceUI cannot promise.** That the lit good is the one the player meant. That is the mod's, and EldenNet's one
 rule for it is that the game itself says so.
 
-**What it does not cover.** Selling, several pieces at once, and buying by speaking: each is a question of its own.
+**What it does not cover.** Selling (covered since, above), several pieces at once, and buying by speaking: each is a
+question of its own.
 
 **What each answer changes.** (a) nothing. (b) and (c) a new ABI minor with a cap, the header's sentence "never tap on a
 page of goods", and this project's rule on what GraceUI may put into the game's input; (c) a second switch on the

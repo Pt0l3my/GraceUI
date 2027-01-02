@@ -104,6 +104,7 @@ struct KnownFile {
   std::vector<std::string> pictures;
   std::vector<std::string> taps;
   std::vector<std::string> talk;
+  std::vector<std::string> goods;
 };
 constinit KnownFile* g_file = nullptr;  // GraceUI's thread; never destroyed
 constinit bool g_no_game_yet = false;  // no game has run with this folder: its first still asks about a Deck (G6)
@@ -409,6 +410,7 @@ void know_file(std::string text, protocol::Json file) {
   g_file->pictures = ids_in(file, "pictures_off");
   g_file->taps = ids_in(file, "taps_allowed");
   g_file->talk = ids_in(file, "talk_allowed");
+  g_file->goods = ids_in(file, "goods_allowed");
   g_file->file = std::move(file);
   g_file->text = std::move(text);
 }
@@ -521,6 +523,10 @@ Read take_written(grace::spaces::OwnSpace& own, const std::filesystem::path& pat
                                                         ids_in(file, "talk_allowed"))) {
     taken += taps::set_granted(taps::Grant::talk, id, on) ? 1 : 0;
   }
+  for (const auto& [id, on] : grace::spaces::id_changes(base.goods, taps::granted_ids(taps::Grant::goods),
+                                                        ids_in(file, "goods_allowed"))) {
+    taken += taps::set_granted(taps::Grant::goods, id, on) ? 1 : 0;
+  }
   for (const auto& [id, on] : grace::spaces::id_changes(base.taps, taps::granted_ids(taps::Grant::lists),
                                                         ids_in(file, "taps_allowed"))) {
     taken += taps::set_granted(taps::Grant::lists, id, on) ? 1 : 0;
@@ -547,6 +553,9 @@ protocol::Json own_file(const grace::spaces::OwnSpace& own) {
   }
   if (const std::vector<std::string> on = taps::granted_ids(taps::Grant::talk); !on.empty()) {
     file["talk_allowed"] = on;  // ... and to begin a talk (D542)
+  }
+  if (const std::vector<std::string> on = taps::granted_ids(taps::Grant::goods); !on.empty()) {
+    file["goods_allowed"] = on;  // ... and to buy and sell by the player's own press (D556)
   }
   if (const std::vector<std::string> on = taps::granted_ids(taps::Grant::lists); !on.empty()) {
     file["taps_allowed"] = on;  // the mods the player allowed to answer the game's own lists (D530)
@@ -620,6 +629,7 @@ void restore_saved(grace::spaces::OwnSpace& own) {
   g_kept_pictures = capture::off_revision();
   // The mods the player allowed to answer the game's own lists (D530).
   taps::restore_granted(taps::Grant::talk, ids_in(file, "talk_allowed"));
+  taps::restore_granted(taps::Grant::goods, ids_in(file, "goods_allowed"));
   if (const std::size_t taken = taps::restore_granted(taps::Grant::lists, ids_in(file, "taps_allowed")); taken != 0) {
     log_line("GraceUI's settings: %u mods may answer the game's lists", static_cast<unsigned>(taken));
   }
@@ -770,6 +780,7 @@ std::string uses_words(std::string_view caps) {
       {GRACEUI_CAP_PAD_CHORDS, "pad chords"},      {GRACEUI_CAP_HOTKEY_BINDINGS, "hotkey bindings"},
       {GRACEUI_CAP_WAKE, "a wait handle"},         {GRACEUI_CAP_HOTKEY_BY, "what pressed a hotkey"},
       {GRACEUI_CAP_PLAIN_TEXT, "Plain text"},      {GRACEUI_CAP_LIST_TAPS, "the game's lists"},
+      {GRACEUI_CAP_TAP_GOODS, "buying and selling"},
   };
   std::string out;
   for (const auto& [cap, word] : kWords) {
@@ -869,6 +880,27 @@ protocol::Json taps_body() {
             {{"id", "taps"},
              {"label", "Answers the game's lists"},
              {"switch", {{"command", "mods.taps"}, {"key", "id"}, {"on", "Allowed"}, {"off", "Off"}}}}}},
+          {"rows", std::move(rows)}};
+}
+
+// ... and its Buying and selling (D556): each connected mod that names "tap-goods", with a switch of its own, off likewise.
+protocol::Json goods_body() {
+  protocol::Json rows = protocol::Json::array();
+  grace::abi::ConsumerInfo info;
+  for (std::uint32_t i = 0; session::consumers().info(i, info); ++i) {
+    if (taps::goods_listed(info.id, info.caps)) {
+      rows.push_back({{"id", info.id},
+                      {"mod", info.name},
+                      {"keys", "The arrows, the kinds, choose, back"},
+                      {"goods", taps::goods_allowed(info.id) ? "Allowed" : "Off"}});
+    }
+  }
+  return {{"columns",
+           {{{"id", "mod"}, {"label", "Mod"}},
+            {{"id", "keys"}, {"label", "Presses"}},
+            {{"id", "goods"},
+             {"label", "Buys and sells"},
+             {"switch", {{"command", "mods.goods"}, {"key", "id"}, {"on", "Allowed"}, {"off", "Off"}}}}}},
           {"rows", std::move(rows)}};
 }
 
@@ -1202,6 +1234,7 @@ void refresh_topics(grace::spaces::OwnSpace& own) {
                                     std::pair<const char*, protocol::Json>{"graceui.notices", notices_body()},
                                     std::pair<const char*, protocol::Json>{"graceui.pictures", pictures_body()},
                                     std::pair<const char*, protocol::Json>{"graceui.taps", taps_body()},
+                                    std::pair<const char*, protocol::Json>{"graceui.goods", goods_body()},
                                     std::pair<const char*, protocol::Json>{"graceui.hotkeys", hotkeys_body()},
                                     std::pair<const char*, protocol::Json>{"graceui.about", about_body()},
                                     std::pair<const char*, protocol::Json>{"graceui.compatibility",
@@ -1249,6 +1282,48 @@ grace::pages::Outcome mods_pictures(const protocol::Cmd& command) {
     return out;
   }
   log_line("%s's pictures are %s", info.id, off ? "off: its captures are refused and its pictures not shown" : "on");
+  if (grace::spaces::OwnSpace* own = g_own.load(std::memory_order_acquire); own != nullptr) {
+    refresh_topics(*own);
+  }
+  keep_own_settings();
+  out.ok = true;
+  return out;
+}
+
+// mods.goods, from either view on this PC (D556): the same for buying and selling by the player's own press. Off, its asks
+// are answered GRACEUI_TAP_NOT_ALLOWED, and what an earlier press went for is over.
+grace::pages::Outcome mods_goods(const protocol::Cmd& command) {
+  grace::pages::Outcome out;
+  const protocol::Json& args = command.args;
+  if (!args.is_object() || !args.contains("id") || !args["id"].is_string() || !args.contains("on") ||
+      !args["on"].is_boolean()) {
+    out.error = protocol::ErrorCode::bad_message;
+    return out;
+  }
+  const std::string& id = args["id"].get_ref<const std::string&>();
+  grace::abi::ConsumerInfo info;
+  bool connected = false;
+  for (std::uint32_t i = 0; !connected && session::consumers().info(i, info); ++i) {
+    connected = id == info.id;
+  }
+  const bool on = args["on"].get<bool>();
+  if (!connected || (on && !taps::wants_goods(info.caps))) {
+    out.error = protocol::ErrorCode::invalid_value;
+    out.detail = connected ? "That mod does not buy or sell." : "That mod is not connected now.";
+    return out;
+  }
+  if (!taps::set_granted(taps::Grant::goods, id, on)) {
+    out.error = protocol::ErrorCode::invalid_value;
+    out.detail = "Too many mods are allowed already.";
+    return out;
+  }
+  if (on) {
+    session::own_notice_withdraw(session::kOwnKeyGoods);  // what it asked for is done
+  } else {
+    taps::goods_off(info.owner);
+    taps::stop();
+  }
+  log_line("%s %s buy and sell for the player, at their press of its button", info.id, on ? "may" : "may not");
   if (grace::spaces::OwnSpace* own = g_own.load(std::memory_order_acquire); own != nullptr) {
     refresh_topics(*own);
   }
@@ -1531,6 +1606,7 @@ grace::pages::Outcome own_command(const protocol::Cmd& command) {
       : command.name == "desktop.reset_places"    ? reset_places()
       : command.name == "mods.pictures"           ? mods_pictures(command)
       : command.name == "mods.taps"               ? mods_taps(command)
+      : command.name == "mods.goods"              ? mods_goods(command)
       : command.name == "dashboard.pair"
           // The menu answers it in game; a browser never shows a code (D66).
           ? refusal(protocol::ErrorCode::not_now,

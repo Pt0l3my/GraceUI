@@ -49,7 +49,7 @@ extern "C" {
 
 /* The ABI major this header describes, and its minor: the number of the newest appends (0: the first table). */
 #define GRACEUI_ABI_MAJOR 1u
-#define GRACEUI_ABI1_MINOR 32u /* 1: a holder's events and set_caret (GraceUI 0.2.1, D176); 2: the display and scaled
+#define GRACEUI_ABI1_MINOR 33u /* 1: a holder's events and set_caret (GraceUI 0.2.1, D176); 2: the display and scaled
                                  faces (GraceUI 0.2.2, D180); 3: pad chords (GraceUI 0.2.14, D204); 4: a hotkey's
                                  binding as the player set it (GraceUI 0.2.16, D210); 5: a wait handle for the mod's
                                  events (GraceUI 0.2.17, D212); 6: an uploaded file with its command (GraceUI 0.2.26,
@@ -78,7 +78,8 @@ extern "C" {
                                  fixed size in the world, the camera turned while a panel holds the mouse, a list's
                                  button, and a fourth tap (GraceUI 0.2.201, D539 to D542); 31: a face in smaller sizes
                                  too, and goods in sorts (GraceUI 0.2.203, D547, D548); 32: what stands before a
-                                 screen in the world (GraceUI 0.2.204, D551) */
+                                 screen in the world (GraceUI 0.2.204, D551); 33: taps on a page of goods, by the
+                                 player's own press (GraceUI 0.2.206, D556) */
 
 /*
  * GraceUI's own version (GRACEUI_VERSION_PACK). Needs no start: callable from any thread, at any time after the DLL is
@@ -243,6 +244,8 @@ typedef uint32_t GraceUiStatus;
 #define GRACEUI_CAP_LIST_PRESS "list-press" /* a list's "press", its button in the foot: since 0.2.201, ABI 1.30
                                                (D541) */
 #define GRACEUI_CAP_TAP_TALK "tap-talk" /* GRACEUI_TAP_TALK: since 0.2.201, ABI 1.30 (D542) */
+#define GRACEUI_CAP_TAP_GOODS "tap-goods" /* GRACEUI_TAP_ON_GOODS, and the taps for it alone, GRACEUI_TAP_LEFT to
+                                             GRACEUI_TAP_NEXT_KIND: since 0.2.206, ABI 1.33 (D556) */
 #define GRACEUI_CAP_LIST_APART "list-apart" /* a grid's row with "apart", which begins a sort: since 0.2.203, ABI 1.31
                                                (D547) */
 #define GRACEUI_CAP_POINTER_LIST "pointer-list" /* set_pointer_list: since 0.2.203, ABI 1.31 (D549) */
@@ -704,7 +707,19 @@ typedef struct GraceUiPictureSheet {
  * What GraceUI sees to: one tap at a time, shown to the game for two of its reads and 50 ms at least and 200 ms at most,
  * then up, whatever the mod does meanwhile; never while anything the player holds reaches the game, and let go at once
  * when something does; every tap a line in GraceUI's log. What it cannot see, and the mod must: which list is up, which
- * line is lit, and that the list has not changed. Look before each tap and after it, and never tap on a page of goods.
+ * line is lit, and that the list has not changed. Look before each tap and after it, and never tap on a page of goods,
+ * where a choice buys or sells, but as the next paragraph has it.
+ *
+ * On a page of goods (ABI 1.33, D556; G58): a tap there says so, by GRACEUI_TAP_ON_GOODS in `where`, and GRACEUI_TAP_LEFT,
+ * _RIGHT, _BACK, _PREVIOUS_KIND and _NEXT_KIND are for it alone. A mod that would press there names the cap "tap-goods" as it connects, and the player
+ * allows it by a switch of its own, off until then; what they said of lists and talks counts for nothing here. And each
+ * needs the player's own press first: of the button of a list GraceUI draws for the mod ("press", set_panel_list), by the
+ * key, the pad or the mouse, as GraceUI itself sees it. From that press the taps are taken for 30 seconds, and two of them
+ * may choose, the good and the box that says one piece: one press, one piece. Without it, and once it is used up, the
+ * answer is GRACEUI_TAP_NO_PRESS. Whatever ends one tap early ends them all, and so does a key, a button or a pad's control
+ * of the player's that reaches the game: the next needs a new press. Choose by what the game itself says is lit, never by
+ * a place alone, and leave any question the game asks to the player. hold_back_player works as for a list. The key for
+ * back may not be Escape, which opens the game's own menu.
  *
  * To choose, the player's own keyboard, mouse and pads must be held back, so that no key of theirs answers instead: by
  * the mod's own holder with all three devices (a chat box that is open), or, with none, by hold_back_player, which holds
@@ -717,6 +732,15 @@ typedef struct GraceUiPictureSheet {
 #define GRACEUI_TAP_DOWN 2u   /* one line down */
 #define GRACEUI_TAP_CHOOSE 3u /* the lit line */
 #define GRACEUI_TAP_TALK 4u   /* the talk the game offers (ABI 1.30): held back for as GRACEUI_TAP_CHOOSE is */
+#define GRACEUI_TAP_LEFT 5u   /* ABI 1.33, on a page of goods alone: one good to the left, */
+#define GRACEUI_TAP_RIGHT 6u  /*   one to the right, */
+#define GRACEUI_TAP_BACK 7u   /*   off the page: held back for as GRACEUI_TAP_CHOOSE is, */
+#define GRACEUI_TAP_PREVIOUS_KIND 8u /* and to the kind of goods before */
+#define GRACEUI_TAP_NEXT_KIND 9u     /*   and the next one, where the page shows one kind at a time */
+
+/* Where a tap is for (GraceUiListTap.where, ABI 1.33). */
+#define GRACEUI_TAP_ON_LIST 0u   /* a list or a question of the game's, or a talk it offers */
+#define GRACEUI_TAP_ON_GOODS 1u  /* a page of goods, a shop's or the player's own; never with GRACEUI_TAP_TALK */
 
 #define GRACEUI_TAP_TAKEN 0u         /* tap_list: under way, its end comes as GRACEUI_EVENT_TAP; hold_back_player: held back */
 #define GRACEUI_TAP_NOT_ALLOWED 1u   /* the player has not allowed the mod */
@@ -727,6 +751,7 @@ typedef struct GraceUiPictureSheet {
 #define GRACEUI_TAP_NOT_HELD_BACK 5u /* GRACEUI_TAP_CHOOSE or _TALK while a key of the player's could reach the game */
 #define GRACEUI_TAP_TOO_MANY 6u      /* 40 taps within 10 s, or held back within the last half second */
 #define GRACEUI_TAP_NOT_NOW 7u       /* danger, a loading screen, the game's window not in front, or GraceUI not drawing */
+#define GRACEUI_TAP_NO_PRESS 8u      /* on a page of goods: no press of the player's to go by, or what it went for is over */
 
 /* How a tap ended (GraceUiEvent.tap_end). */
 #define GRACEUI_TAP_END_GIVEN 1u   /* the game read the key down, and up again */
@@ -739,7 +764,8 @@ typedef struct GraceUiListTap {
   uint32_t action;    /* GRACEUI_TAP_* */
   uint32_t key;       /* the key the player has for it in the game, a Windows virtual key. Not Escape, a modifier, a
                          Windows key, a function key, Print Screen or GraceUI's menu key */
-  uint32_t reserved;  /* 0 */
+  uint32_t where;     /* GRACEUI_TAP_ON_* (ABI 1.33), in a word that was reserved: 0 for a list. Read from a mod built with
+                         minor 33; another value than 0 is refused before */
 } GraceUiListTap;
 
 typedef struct GraceUiTapAnswer {

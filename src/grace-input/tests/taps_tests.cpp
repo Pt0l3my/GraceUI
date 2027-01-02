@@ -598,3 +598,91 @@ TEST_CASE("While the camera is turned under the mod's own holder no tap is given
   CHECK_FALSE(game.was_down);
   CHECK(game.last.end == TapEnd::player);
 }
+
+TEST_CASE("A page of goods goes by the player's own press alone: thirty seconds, two choices, one mod (G58 (c), D556)") {
+  using grace::input::GoodsPass;
+  using grace::input::kGoodsMs;
+  GoodsPass pass;
+  CHECK_FALSE(pass.open());
+  CHECK_FALSE(pass.goes_for(kMod, 1000));
+  CHECK_FALSE(pass.take_choice(kMod, 1000));
+  pass.give_back(kMod);  // nothing to give back to
+  CHECK_FALSE(pass.open());
+
+  pass.pressed(kMod, 1000);
+  CHECK(pass.goes_for(kMod, 1000));
+  CHECK_FALSE(pass.goes_for(kMod + 1, 1000));
+  CHECK_FALSE(pass.take_choice(kMod + 1, 1000));
+  CHECK(pass.goes_for(kMod, 1000 + kGoodsMs - 1));
+  CHECK_FALSE(pass.goes_for(kMod, 1000 + kGoodsMs));
+  CHECK_FALSE(pass.take_choice(kMod, 1000 + kGoodsMs));
+
+  // Two choices and no third; one that was asked for and not taken is given back, and never makes three of two.
+  CHECK(pass.take_choice(kMod, 2000));
+  pass.give_back(kMod);
+  pass.give_back(kMod);
+  CHECK(pass.take_choice(kMod, 2000));
+  CHECK(pass.take_choice(kMod, 2000));
+  CHECK_FALSE(pass.take_choice(kMod, 2000));
+  CHECK(pass.goes_for(kMod, 2000));  // the way off the page still goes
+
+  // Another press is another piece; another mod's press ends the first one's; and closing closes only whose it is.
+  pass.pressed(kMod, 3000);
+  CHECK(pass.take_choice(kMod, 3000));
+  pass.close(kMod + 1);
+  CHECK(pass.goes_for(kMod, 3000));
+  pass.pressed(kMod + 1, 4000);
+  CHECK_FALSE(pass.goes_for(kMod, 4000));
+  CHECK(pass.goes_for(kMod + 1, 4000));
+  pass.close(0);
+  CHECK_FALSE(pass.open());
+  pass.pressed(0, 5000);
+  pass.pressed(grace::input::kTapOwners, 5000);
+  CHECK_FALSE(pass.open());
+}
+
+TEST_CASE("Choices asked for by many threads at once are two and no more, and a press that closes stays closed") {
+  using grace::input::GoodsPass;
+  for (int round = 0; round < 200; ++round) {
+    GoodsPass pass;
+    pass.pressed(kMod, 1000);
+    std::atomic<int> taken{0};
+    std::vector<std::thread> threads;
+    for (int i = 0; i < 4; ++i) {
+      threads.emplace_back([&] {
+        for (int k = 0; k < 20; ++k) {
+          taken += pass.take_choice(kMod, 1000) ? 1 : 0;
+        }
+      });
+    }
+    for (std::thread& one : threads) {
+      one.join();
+    }
+    CHECK(taken.load() == 2);
+    std::thread closes([&] { pass.close(0); });
+    pass.give_back(kMod);
+    closes.join();
+    CHECK_FALSE(pass.open());
+  }
+}
+
+TEST_CASE("The taps of a page of goods are told as themselves, and the one that leaves it goes by the choice's rules") {
+  Game game;
+  game.read();
+  CHECK(game.ask(Tap::back, kE) == TapAnswer::not_held_back);
+  for (const Tap tap : {Tap::left, Tap::right, Tap::previous_kind, Tap::next_kind, Tap::back}) {
+    if (tap == Tap::back) {
+      REQUIRE(game.capture.hold_back(kMod, game.now));
+    }
+    REQUIRE(game.ask(tap, kE) == TapAnswer::taken);
+    for (int i = 0; i < 10; ++i) {
+      game.read();
+    }
+    EndedTap told;
+    REQUIRE(game.taps.take(kMod, told));
+    CHECK(told.tap == tap);
+    CHECK(told.end == TapEnd::given);
+    CHECK(told.owner == kMod);
+  }
+  CHECK_FALSE(game.capture.held_back_for(kMod));  // it ends the holding back, as a choice does
+}

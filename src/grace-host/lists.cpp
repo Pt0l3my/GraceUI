@@ -27,6 +27,7 @@
 #include "session.h"
 #include "sheets.h"
 #include "standing.h"
+#include "taps.h"
 #include "wake.h"
 
 namespace grace::host::lists {
@@ -187,13 +188,17 @@ void say(const Held& to, std::uint32_t kind, std::uint32_t what, std::string id)
   wake::signal(to.owner);
 }
 
-void answer(const Held& held, ListAnswer&& given) {
+// What the list answers to the player's own key, button or click. `button`: it is one whose rows a button presses (D541).
+void answer(const Held& held, bool button, ListAnswer&& given) {
   std::uint32_t what = 0;
   switch (given.kind) {
     case ListAnswer::Kind::none: return;
     case ListAnswer::Kind::row: what = GRACEUI_LIST_ROW; break;
     case ListAnswer::Kind::tab: what = GRACEUI_LIST_TAB; break;
     case ListAnswer::Kind::back: what = GRACEUI_LIST_BACK; break;
+  }
+  if (given.kind == ListAnswer::Kind::row && button) {
+    taps::goods_pressed(held.owner);  // before its mod hears of it, which then asks for the taps (D556)
   }
   if (held.told) {
     say(held, GRACEUI_EVENT_LIST, what, std::move(given.id));
@@ -285,7 +290,7 @@ void input_to(Own& o, const Held& held, const Input& in) {
   }
   hold(shown);
   shown.view.set_now(input::now_ms());
-  answer(held, shown.view.input(in));
+  answer(held, !shown.view.body().press.empty(), shown.view.input(in));
   shown.dirty = true;
 }
 
@@ -389,7 +394,7 @@ void pointer_at(Own& o, const Held& held, const grace::input::Mail& mail) {
     p.kind = Pointer::Kind::move;
   }
   shown.view.set_now(input::now_ms());
-  answer(held, shown.view.pointer(p));
+  answer(held, !shown.view.body().press.empty(), shown.view.pointer(p));
   shown.dirty = true;
 }
 

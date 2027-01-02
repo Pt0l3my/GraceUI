@@ -102,8 +102,8 @@ GraceUiStatus set_panel_list(GraceUiConsumer consumer, std::uint64_t panel, std:
 // ABI 1.28 (D524, G55): the sheet of pictures of the mod's lists, or with null none; its pixels read during the call.
 GraceUiStatus set_list_pictures(GraceUiConsumer consumer, const GraceUiPictureSheet* sheet) noexcept;
 // ABI 1.29 (D530, G56): one tap of one key for the game's own list, `key` a virtual key; and the player's input held
-// back for the choice. Both answered at once in `out`.
-GraceUiStatus tap_list(GraceUiConsumer consumer, std::uint32_t action, std::uint32_t key,
+// back for the choice. Both answered at once in `out`. `where` (ABI 1.33, D556): GRACEUI_TAP_ON_*.
+GraceUiStatus tap_list(GraceUiConsumer consumer, std::uint32_t action, std::uint32_t key, std::uint32_t where,
                        GraceUiTapAnswer& out) noexcept;
 GraceUiStatus hold_back_player(GraceUiConsumer consumer, GraceUiTapAnswer& out) noexcept;
 // The list of the mod's that the pointer reaches beside its holder (ABI 1.31, D549).

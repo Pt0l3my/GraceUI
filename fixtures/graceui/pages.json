@@ -348,6 +348,21 @@
               }
             }
           ]
+        },
+        {
+          "id": "goods",
+          "title": "Buying and selling",
+          "description": "Mods that would buy or sell one piece for you in the game's own shop each time you press their button for it, and never otherwise. If one goes wrong, the wrong thing may be gone, and the game does not give it back. Off until you allow it.",
+          "blocks": [
+            {
+              "kind": "component",
+              "component": "table",
+              "topic": "graceui.goods",
+              "props": {
+                "empty": "No mod buys or sells."
+              }
+            }
+          ]
         }
       ]
     },
@@ -504,6 +519,10 @@
       "shape": "state"
     },
     {
+      "id": "graceui.goods",
+      "shape": "state"
+    },
+    {
       "id": "graceui.devices",
       "shape": "state"
     },
@@ -532,6 +551,7 @@
     "mods.notices",
     "mods.pictures",
     "mods.taps",
+    "mods.goods",
     "hotkeys.key",
     "hotkeys.chord",
     "hotkeys.reset",
@@ -545,6 +565,7 @@
     "mods.notices",
     "mods.pictures",
     "mods.taps",
+    "mods.goods",
     "hotkeys.key",
     "hotkeys.chord",
     "hotkeys.reset",

@@ -93,7 +93,9 @@ to EldenNet's `docs/design/pages.md` (PAGES), under DESIGN §4's numbers. The ru
   its world-state providers report (EldenNet first, D78). One thing it may put in where it otherwise only takes away
   (G56 (c), 2026-12-28, D530; G57 (b), 2027-01-01, D542): for a mod the player has allowed it, one tap at a time of the
   key for up, down or choose in the game's own list, or of the one that begins a talk the game offers, shown in
-  DirectInput's read and never sent to Windows; never any other key, never one held.
+  DirectInput's read and never sent to Windows; and on a page of goods also left, right, back and from kind to kind, under a
+  switch of its own and only by the player's own press of the mod's button, for 30 s and two choices (G58 (c), 2027-01-02, D556); never
+  any other key, never one held.
 - **v1 is dialogue only.** Acts and gestures appear only as "later version" seams.
 - **Spoiler layers apply to the UI** as they do to prompts: EldenNet's spoiler rules SP1–SP9 (its PAGES §4.8, since G20
   (a)) bind every page of EldenNet's, count, search result, title and URL, in both views; GraceUI's own form of them,
