@@ -862,7 +862,7 @@ typedef struct GraceUiCaret {
  * through the steam_api64.dll the game has already loaded, never loads it, and calls no game code. The keyboard types
  * into the game's window as keys do, so the mod's field takes its characters as the holder's other key events. A null
  * keyboard closes the one GraceUI opened for the mod; and GraceUI closes it itself when the mod's holder ends, whatever
- * ends it (invariant 7). Steam shows it on a Steam Deck or in Big Picture only. */
+ * ends it (invariant 7), or goes on without the keyboard. Steam shows it on a Steam Deck or in Big Picture only. */
 #define GRACEUI_PAD_KEYBOARD_LINE 0u    /* one line: Enter ends it */
 #define GRACEUI_PAD_KEYBOARD_LINES 1u   /* several lines */
 #define GRACEUI_PAD_KEYBOARD_EMAIL 2u   /* an e-mail address */
@@ -1527,7 +1527,7 @@ typedef struct GraceUiApi1 {
    * never waits on the game. Since GraceUI 0.2.139 (GRACEUI_CAP_POINTER). */
   GraceUiStatus (*set_input_wants)(GraceUiConsumer consumer, uint32_t wants);
   /* The shape of the pointer GraceUI draws for the mod's holder (GRACEUI_POINTER_*), from its next frame until the mod
-   * sets another or the holder ends; each holder starts with the arrow. GRACEUI_OK, also while the mod holds no input
+   * sets another, the hold goes to another of its panels or the holder ends; each starts with the arrow. GRACEUI_OK, also while the mod holds no input
    * with the mouse (then ignored, as set_caret is); _REFUSED (a shape not above, or called from inside a callback).
    * From any of the mod's threads; it never waits on the game. Since GraceUI 0.2.139 (GRACEUI_CAP_POINTER). */
   GraceUiStatus (*set_pointer_shape)(GraceUiConsumer consumer, uint32_t shape);

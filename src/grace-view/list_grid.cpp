@@ -153,11 +153,14 @@ void ListView::layout_grid(Cursor& c, float most) {
   const float small = std::round(line_height(TypeRole::ui_sm, s));
   const float edge = std::max(1.0f, px(tokens::kGrace.size.edge_width));
 
-  // What the player looks at: the one in focus, the one under the pointer before any press, or the one talked about.
+  // What the player looks at: the one in focus, the one under the pointer before any press, the one talked about, or the
+  // one that was in focus while the list had the keys.
   std::size_t looked = held_ || pointed_ ? this->looked() : npos;
   if (!held_ && looked == npos) {
     const auto marked = std::find_if(body_.rows.begin(), body_.rows.end(), [](const ListRow& r) { return r.marked; });
-    looked = marked != body_.rows.end() ? static_cast<std::size_t>(marked - body_.rows.begin()) : npos;
+    looked = marked != body_.rows.end() ? static_cast<std::size_t>(marked - body_.rows.begin())
+             : had_keys_ && focus_ < body_.rows.size() ? focus_  // told of still, unlit, as the keys go elsewhere (D554)
+                                                       : npos;
   }
   const ListRow* const at = looked != npos ? &body_.rows[looked] : nullptr;
 
@@ -228,7 +231,7 @@ void ListView::layout_grid(Cursor& c, float most) {
     c.line(pad, y, inner, Colour::rule_strong);
     y += px(4);
     const float side = px(kTabSide);
-    const float ends = held_ && body_.tabs.size() > 1 ? px(34) : 0.0f;
+    const float ends = has_foot_room() && body_.tabs.size() > 1 ? px(34) : 0.0f;  // room for the keys, said or not
     const std::size_t count = body_.tabs.size();
     const float along = std::max(1.0f, inner - 2 * ends);
     std::size_t in_strip = count;
@@ -246,7 +249,7 @@ void ListView::layout_grid(Cursor& c, float most) {
       c.text(key, TypeRole::ui_sm, box.x + std::round((w - said) / 2), box.y + std::round((box.h - small) / 2), said + 1,
              Colour::ink_hi);
     };
-    if (ends > 0) {
+    if (ends > 0 && held_) {
       cap(pad_ ? "LB" : "Q", pad);
       const std::string_view last = pad_ ? "RB" : "E";
       cap(last, width - pad - std::max(px(kFootCap), std::ceil(c.width(last, TypeRole::ui_sm)) + 2 * px(6)));
@@ -284,7 +287,7 @@ void ListView::layout_grid(Cursor& c, float most) {
                                  [](const ListRow& r) { return r.apart; });  // the first begins a line as it is
   const float gap = sorts ? px(kApartHigh) : 0.0f;  // the same over every line, so that they scroll as lines of one height
   const float pitch_y = gap + cell + px(kPriceHigh);
-  const float foot_h = foot_high(s, has_foot(), has_button());
+  const float foot_h = foot_high(s, has_foot_room(), has_button());
 
   // The name of the one looked at, over the goods: as many lines for each as the longest name needs, so that the goods
   // stay where they are, and no more than leave room for a line of them under it.

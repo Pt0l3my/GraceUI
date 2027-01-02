@@ -542,6 +542,7 @@ void test_fill_standing(std::uint64_t panel, GraceUiTestStanding& out) noexcept 
     out.scroll = list.scroll;
     out.layouts = list.layouts;
     std::copy(std::begin(list.focused), std::end(list.focused), std::begin(out.focused));
+    std::copy(std::begin(list.under), std::end(list.under), std::begin(out.under));
   }
 }
 
