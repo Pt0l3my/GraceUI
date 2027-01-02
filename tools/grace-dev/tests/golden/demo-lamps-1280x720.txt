@@ -138,6 +138,10 @@ text    ink.faint     342, 697   22x17   glyphs 4 "Open"
 fill    ground.well   381, 696   28x18   r2
 stroke  edge          381, 696   28x18   r2 w1
 text    ink.body      386, 697   18x17   glyphs 3 "Esc"
-text    ink.faint     414, 697   22x17   glyphs 4 "Back"
+text    ink.faint     414, 697   56x17   glyphs 9 "Close menu"
+fill    ground.well   487, 696   62x18   r2
+stroke  edge          487, 696   62x18   r2 w1
+text    ink.body      492, 697   52x17   glyphs 9 "Backspace"
+text    ink.faint     554, 697   22x17   glyphs 4 "Back"
 stroke  gold.hi       232, 226  340x51   r3 w2 clip1
-# 141 items, 4344 vertices, 12204 indices, 4 commands; check_draw_list: passes
+# 145 items, 4488 vertices, 12630 indices, 4 commands; check_draw_list: passes
