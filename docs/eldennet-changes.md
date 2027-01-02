@@ -4235,3 +4235,17 @@ of a version.
 - **G60** is open: whether GraceUI may read the game's depth picture. If the owner says yes, each place will need the near
   and the far distance of the game's camera.
 
+## 244. The depth test (2027-01-02, D560; 0.2.207)
+
+- **The owner allowed it** (G60 (a), first step): a few points of the game's depth picture, read at the end of a frame and
+  written to graceui.log. It draws nothing. Off until "Read the depth picture" is turned on, on GraceUI › Compatibility.
+- **What it needs of you** is there already: a floating menu with the player's rods in its place. The person's place and
+  height are used too.
+- **The step for the next round's list:** open GraceUI with F5, go to GraceUI › Compatibility, turn on "Read the depth
+  picture" and close with Esc. Talk to somebody until the floating menu stands beside them. Stand still for half a minute
+  with your character and the person in the picture, then turn the camera slowly round for half a minute with the right
+  button held. Play on as you like: it ends by itself after ten minutes. Nothing is seen of it. Send graceui.log; its lines
+  begin with "the depth test".
+- **From you, beside it:** the two numbers of "view_ends" in eldennet.log, for the near distance the test works out.
+- **The listening trial's log was short** (D552): its book lost more changes than it kept, so what it said of the state a
+  frame leaves the picture in is not proved. 0.2.207's loses none.

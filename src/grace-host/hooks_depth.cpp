@@ -49,6 +49,7 @@ constinit std::atomic<std::uint64_t> g_calls{0};
 constinit std::atomic<std::uint64_t> g_barriers{0};
 constinit std::atomic<std::uint64_t> g_views{0};
 constinit std::atomic<std::uint64_t> g_unnamed{0};
+constinit std::atomic<bool> g_unnamed_now{false};  // since the last frame: any picture's memory may be another's now
 constinit std::atomic<std::uint64_t> g_missed{0};
 constinit std::atomic<std::uint64_t> g_timed{0};
 constinit std::atomic<std::int64_t> g_timed_ticks{0};
@@ -68,6 +69,8 @@ constinit bool g_wanted = false;
 constinit bool g_over = false;  // told to its end, or refused: until the switch goes off and on again
 constinit std::uint64_t g_since = 0;
 constinit std::size_t g_told = 0;  // how many times the lines were written
+constinit bool g_reading = false;  // the depth test goes by it
+constexpr const char* kTimeIsUp = "its time is up; turn it off and on again for another";
 
 class Hold {
  public:
@@ -165,6 +168,7 @@ void hear(ID3D12CommandList* list, std::span<const D3D12_RESOURCE_BARRIER> barri
         }
       } else if (before == 0 || after == 0) {  // it doesn't say whose the memory was, or whose it is now
         g_unnamed.fetch_add(1, std::memory_order_relaxed);
+        g_unnamed_now.store(true, std::memory_order_release);
       }
     }
   }
@@ -341,7 +345,7 @@ void frame(ID3D12Device* device) noexcept {
   if (listening.load(std::memory_order_acquire)) {
     if (const Hold hold; hold) {
       const std::uint64_t missed = g_missed.load(std::memory_order_relaxed);
-      g_book->watch.presented(missed != g_missed_before);
+      g_book->watch.presented(g_unnamed_now.exchange(false, std::memory_order_acq_rel) || missed != g_missed_before);
       g_missed_before = missed;
       g_waiting.store(g_book->watch.waiting(), std::memory_order_relaxed);
     }
@@ -375,8 +379,11 @@ Own own(ID3D12CommandQueue* queue, std::uint32_t width, std::uint32_t height, in
     out.why = Why::not_ours;
   } else if (out.is.alike < kSure || out.is.state == grace::draw::kStateUnknown) {
     out.why = Why::not_alike;
+  } else if (out.is.state != grace::draw::kDepthWrite && (out.is.state & D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE) == 0) {
+    out.why = Why::other_use;
   } else if (ID3D12Resource* const kept = g_kept.load(std::memory_order_acquire); name_of(kept) != name) {
     out.why = Why::not_held;
+    out.picture = kept;
     if (kept == nullptr) {
       g_keep.store(name, std::memory_order_release);
     }
@@ -408,6 +415,16 @@ void want(bool on) noexcept {
     end(GetTickCount64() - g_since, "it was switched off");
   }
   g_over = false;
+}
+
+void for_reading(bool on) noexcept {
+  g_reading = on;
+  if (on && g_wanted && !listening.load(std::memory_order_relaxed)) {
+    g_over = false;
+    wants_device.store(true, std::memory_order_release);
+  } else if (!on && listening.load(std::memory_order_relaxed) && g_told == kTellAfter.size()) {
+    end(GetTickCount64() - g_since, kTimeIsUp);
+  }
 }
 
 ID3D12Device* take_device() noexcept { return g_device.exchange(nullptr, std::memory_order_acq_rel); }
@@ -443,7 +460,7 @@ void begin(const char* refused) noexcept {
 }
 
 DWORD wait_ms() noexcept {
-  if (!listening.load(std::memory_order_relaxed)) {
+  if (!listening.load(std::memory_order_relaxed) || g_told == kTellAfter.size()) {
     return INFINITE;
   }
   const std::uint64_t passed = GetTickCount64() - g_since;
@@ -452,15 +469,15 @@ DWORD wait_ms() noexcept {
 }
 
 void serve() noexcept {
-  if (!listening.load(std::memory_order_relaxed)) {
+  if (!listening.load(std::memory_order_relaxed) || g_told == kTellAfter.size()) {
     return;
   }
   const std::uint64_t passed = GetTickCount64() - g_since;
   if (passed < due_ms(g_told)) {
     return;
   }
-  if (++g_told == kTellAfter.size()) {
-    end(passed, "its time is up; turn it off and on again for another");
+  if (++g_told == kTellAfter.size() && !g_reading) {
+    end(passed, kTimeIsUp);
   } else {
     tell(passed);
   }

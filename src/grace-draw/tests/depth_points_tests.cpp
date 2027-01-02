@@ -178,6 +178,18 @@ TEST_CASE("a picture of another moment, another camera or of nothing is told fro
     rod.b.x += 3;
   }
   CHECK_FALSE(depth_fits(depth_fit(points, read_of(points, gone, true, 0.05f))));
+  // A few of the figure's points off it, as where a cloak ends: still told by the nearest being 1, never by a camera whose
+  // near distance is metres away, which would fit any numbers as small as these.
+  std::vector<float> some = read_of(points, p, true, 0.05f);
+  for (std::uint32_t i = 0; i < points.count; ++i) {
+    if (points.at[i].on == DepthPoint::On::person || i % 5 == 0) {
+      some[i] = 0.05f / 30;
+    }
+  }
+  const DepthFit partly = depth_fit(points, some);
+  CHECK_FALSE(depth_fits(partly));
+  CHECK(partly.reversed);
+  CHECK(partly.near_m == doctest::Approx(0.05f).epsilon(0.03));
   // All of one depth, as a picture just cleared is; words for it.
   for (const float same : {0.0f, 0.5f, 1.0f}) {
     const DepthFit fit = depth_fit(points, std::vector<float>(points.count, same));

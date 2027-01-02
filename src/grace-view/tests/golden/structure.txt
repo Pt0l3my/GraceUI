@@ -93,6 +93,7 @@ search	Search pages, settings and people
 section:checks	Checks		
 section:trials	For a test		
 setting:ui.trial.depth	Listen to the depth picture	Off	
+setting:ui.trial.depth_read	Read the depth picture	Off	
 related:graceui.mods	Installed mods		
 related:graceui.about	About		
 == graceui graceui.log

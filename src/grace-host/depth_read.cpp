@@ -140,7 +140,6 @@ constinit int g_unfit = 0;        // in a row
 constinit bool g_first = true;
 constinit Tally g_now{};          // since the last line
 constinit Tally g_all{};
-constinit DepthFit g_last{};
 constinit DepthFit g_last_unfit{};
 constinit bool g_any_unfit = false;
 constinit std::array<char, 2048> g_text{};
@@ -466,6 +465,7 @@ const char* words_of(Why why) noexcept {
     case Why::not_in_frame: return "the frame didn't change the picture";
     case Why::not_ours: return "the picture's changes came by another thread or another queue";
     case Why::not_alike: return "its last frames didn't all leave it alike";
+    case Why::other_use: return "the frame left it in a use the test doesn't touch";
     case Why::not_held: return "the game hadn't named it since it was chosen";
   }
   return "";
@@ -519,12 +519,7 @@ void line() noexcept {
   if (seen == 0 && g_now.still + g_now.moving == 0) {
     return;  // no floating menu in sight: nothing to say
   }
-  std::size_t at = tally_words(g_now, 0);
-  at = not_words(at);
-  if (g_now.still + g_now.moving != 0) {
-    grace::draw::depth_fit_words(g_last, g_words.data(), g_words.size());
-    at = add(at, std::snprintf(g_text.data() + at, g_text.size() - at, ". The last one: %s", g_words.data()));
-  }
+  not_words(tally_words(g_now, 0));
   say(g_text.data());
   if (g_any_unfit) {
     grace::draw::depth_fit_words(g_last_unfit, g_words.data(), g_words.size());
@@ -549,6 +544,7 @@ void end(const char* why) noexcept {
   add(at, std::snprintf(g_text.data() + at, g_text.size() - at, "; %.0f microseconds of the frame for each", each_us));
   say(g_text.data());
   g_over = true;
+  hooks_depth::for_reading(false);
 }
 
 void take(const Slot& slot) noexcept {
@@ -556,7 +552,6 @@ void take(const Slot& slot) noexcept {
   const bool fits = grace::draw::depth_fits(fit);
   count(g_now, fit, slot.moving);
   count(g_all, fit, slot.moving);
-  g_last = fit;
   if (!fits) {
     g_last_unfit = fit;
     g_any_unfit = true;
@@ -577,7 +572,9 @@ void take(const Slot& slot) noexcept {
   if (slot.after != g_after.load(std::memory_order_relaxed)) {
     return;  // of the picture before
   }
-  g_unfit = fits ? 0 : g_unfit + 1;
+  if (fits || !slot.moving) {  // as it moves the screen's own camera, which glides, may lag a little: nobody's fault
+    g_unfit = fits ? 0 : g_unfit + 1;
+  }
   if (g_unfit >= kDoubt && g_all.still_fit + g_all.moving_fit == 0 && g_others < kOthers) {
     g_unfit = 0;
     ++g_others;
@@ -637,7 +634,7 @@ void frame(ID3D12Device* device, ID3D12CommandQueue* queue, std::uint32_t width,
                                  [](const Slot& one) { return !one.full.load(std::memory_order_acquire); });
   if (own.why != Why::sure || slot == gpu->slots.end()) {
     g_not[static_cast<std::size_t>(own.why)].fetch_add(1, std::memory_order_relaxed);
-    if (own.why == Why::not_held) {
+    if (own.why == Why::not_held && own.picture != nullptr) {
       retire();  // the one kept is another
     } else if (own.why == Why::none_like_it && after != 0) {
       g_after.store(0, std::memory_order_relaxed);  // those further on have been tried
@@ -700,6 +697,7 @@ void want(bool on) noexcept {
   if (g_gpu.load(std::memory_order_relaxed) == nullptr) {
     g_wants_device.store(true, std::memory_order_release);
   }
+  hooks_depth::for_reading(true);
   g_on.store(true, std::memory_order_release);
   log_line("the depth test: while a floating menu is in sight, a few points of the game's depth picture are read at the "
            "end of a frame; nothing is drawn by it");

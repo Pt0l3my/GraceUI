@@ -16,6 +16,8 @@ constexpr float kMargin = 0.01f;       // of the display: no point this near its
 constexpr float kPersonDeep = 0.12f;   // from a person's middle to their front
 constexpr float kPersonWide = 0.18f;   // to their side, for what stands before them
 constexpr std::size_t kFewest = 3;     // points that say anything by themselves
+constexpr float kNearLeast = 0.001f;   // metres: no game's camera has its near distance outside these. With one of some
+constexpr float kNearMost = 1.0f;      // metres, any numbers at all would fit points that are all about as far away
 
 // How far along a ray from `from`, whose direction is `along` (of length 1), a ball begins; none: -1.
 float into_ball(Vec3 from, Vec3 along, Vec3 middle, float radius) noexcept {
@@ -154,7 +156,7 @@ DepthFit depth_fit(const DepthPoints& points, std::span<const float> read) noexc
     std::uint32_t n = 0;
     for (std::size_t i = 0; i < count; ++i) {
       const DepthPoint& p = points.at[i];
-      if (p.on != DepthPoint::On::grid && (all || p.on == only) && usable(read[i]) && near_m > 0 &&
+      if (p.on != DepthPoint::On::grid && (all || p.on == only) && usable(read[i]) && near_m > kNearLeast && near_m < kNearMost &&
           std::fabs(away_of(read[i], reversed, near_m) - p.away) < kDepthAgree) {
         ++n;
       }
@@ -210,8 +212,8 @@ DepthFit depth_fit(const DepthPoints& points, std::span<const float> read) noexc
 }
 
 bool depth_fits(const DepthFit& fit) noexcept {
-  return fit.any && fit.known >= 8 && fit.agree * 10 >= fit.known * 9 && fit.different >= 16 && fit.near_m > 0.001f &&
-         fit.near_m < 1;
+  return fit.any && fit.known >= 8 && fit.agree * 10 >= fit.known * 9 && fit.different >= 16 && fit.near_m > kNearLeast &&
+         fit.near_m < kNearMost;
 }
 
 std::size_t depth_fit_words(const DepthFit& f, char* out, std::size_t size) noexcept {

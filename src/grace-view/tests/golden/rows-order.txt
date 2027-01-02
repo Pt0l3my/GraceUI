@@ -3,7 +3,7 @@ graceui graceui.menu: setting:ui.scale setting:ui.menu.theme setting:ui.menu.red
 graceui graceui.hotkeys: setting:hotkeys.menu
 graceui graceui.browser: setting:dashboard.enabled setting:dashboard.port setting:dashboard.lan
 graceui graceui.mods:
-graceui graceui.compatibility: setting:ui.trial.depth
+graceui graceui.compatibility: setting:ui.trial.depth setting:ui.trial.depth_read
 graceui graceui.log:
 graceui graceui.about:
 demo demo.overview: shortcut:lantern.brightness

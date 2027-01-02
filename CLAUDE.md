@@ -96,6 +96,10 @@ to EldenNet's `docs/design/pages.md` (PAGES), under DESIGN §4's numbers. The ru
   DirectInput's read and never sent to Windows; and on a page of goods also left, right, back and from kind to kind, under a
   switch of its own and only by the player's own press of the mod's button, for 30 s and two choices (G58 (c), 2027-01-02, D556); never
   any other key, never one held.
+  One thing of the game's it may read, on the GPU alone (G60 (a), 2027-01-02, D560): a few points of the game's depth
+  picture at the end of a frame, by commands of GraceUI's own handed in after all of the game's, while the player has the
+  test's switch on; the picture goes back into the state it was in, and nothing is drawn by it. Nothing among the game's
+  own commands (G60 (b)) without the owner's word.
 - **v1 is dialogue only.** Acts and gestures appear only as "later version" seams.
 - **Spoiler layers apply to the UI** as they do to prompts: EldenNet's spoiler rules SP1–SP9 (its PAGES §4.8, since G20
   (a)) bind every page of EldenNet's, count, search result, title and URL, in both views; GraceUI's own form of them,

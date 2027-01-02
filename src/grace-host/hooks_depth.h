@@ -25,7 +25,10 @@ inline constinit std::atomic<bool> listening{false};     // the detours and the 
 inline constinit std::atomic<bool> wants_device{false};  // the trial begins with the next frame's device
 
 // ---- GraceUI's own thread.
-void want(bool on) noexcept;  // the switch as it stands
+void want(bool on) noexcept;  // the switch as it stands, or the depth test's
+// The depth test (D560) goes by what is heard: while it lasts the listening goes on past its own end, and one that was
+// over begins anew.
+void for_reading(bool on) noexcept;
 // The device the last frame was drawn with, with a reference of the caller's, once the trial has asked for it; else null.
 ID3D12Device* take_device() noexcept;
 void begin(const char* refused) noexcept;  // the hooks are in place, or why they are not: said, and listened to
@@ -49,8 +52,9 @@ enum class Why : std::uint8_t {
   none_like_it,   // no picture is like the game's own
   not_in_frame,   // this frame didn't change it
   not_ours,       // its changes came by another thread or another queue
-  not_alike,      // its last frames didn't all leave it alike, or something about it went unheard
-  not_held,       // the game hasn't named it since it was chosen
+  not_alike,      // its last frames didn't all leave it alike, or something about it went unheard or unnamed
+  other_use,      // it is left neither to be written nor to be read by a pixel's shader: who uses it next nobody knows
+  not_held,       // the game hasn't named it since it was chosen; `picture`: another is kept, to be let go first
 };
 struct Own {
   Why why = Why::not_listening;

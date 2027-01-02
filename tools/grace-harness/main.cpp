@@ -1026,6 +1026,15 @@ struct GraceUi {
     return false;
   }
 
+  std::vector<std::string> log_lines() const {
+    char line[200];
+    std::vector<std::string> out;
+    for (std::uint32_t i = 0; log_line(i, line, sizeof line) > 0; ++i) {
+      out.emplace_back(line);
+    }
+    return out;
+  }
+
   std::size_t times_logged(const char* text) const {
     char line[200];
     std::size_t times = 0;
@@ -19265,7 +19274,9 @@ class DepthScene {
     }
     const D3D12_CPU_DESCRIPTOR_HANDLE view = heap_->GetCPUDescriptorHandleForHeapStart();
     list_->ClearDepthStencilView(view, D3D12_CLEAR_FLAG_DEPTH | D3D12_CLEAR_FLAG_STENCIL, kNear / 30, 0, 0, nullptr);
-    for (int i = 0; i < 16; ++i) {  // the ground, in bands as it comes nearer
+    for (int i = 0; i < 16; ++i) {  // hills, and the ground, in bands as it comes nearer
+      const D3D12_RECT hill{i * 120, 300, (i + 1) * 120, 760};
+      list_->ClearDepthStencilView(view, D3D12_CLEAR_FLAG_DEPTH, kNear / (29.0f - static_cast<float>(i) / 4), 0, 1, &hill);
       const D3D12_RECT band{0, 760 + i * 20, 1920, 780 + i * 20};
       list_->ClearDepthStencilView(view, D3D12_CLEAR_FLAG_DEPTH, kNear / (20.0f - static_cast<float>(i)), 0, 1, &band);
     }
@@ -19412,12 +19423,23 @@ void run_depth_read(const std::wstring& dll) {
     }
     return grace.times_logged(text) >= times;
   };
+  // All it has said so far, as one text: the log breaks it into lines wherever one is full.
+  const auto said = [&] {
+    std::string all;
+    for (const std::string& line : grace.log_lines()) {
+      if (const std::size_t at = line.find("the depth test"); at != std::string::npos) {
+        const std::size_t on = line.find("the depth test, on: ");
+        all += on != std::string::npos ? " " + line.substr(on + 20) : "\n" + line.substr(at);
+      }
+    }
+    return all;
+  };
+  const auto has = [&](const char* text) { return said().find(text) != std::string::npos; };
   // The switch, by the menu: on GraceUI › Compatibility.
   const auto flip = [&](const char* to) {
     press(window, VK_F5, kScanF5);
     GraceUiTestMenu menu = menu_after(game, grace, grace.menu().lists);
     for (int i = 0; i < 4 && !std::string_view(menu.focused).starts_with("rail:"); ++i) {
-      press(window, VK_LEFT, 0x4B);
       press(window, VK_BACK, kScanBack);
       menu = menu_after(game, grace, menu.lists);
     }
@@ -19450,19 +19472,24 @@ void run_depth_read(const std::wstring& dll) {
   const bool on = flip("true");
   const bool first = play_until("the depth test: the first reading, of a picture of 1920 x 1080, format 19, that the", 1, 600);
   grace.reset_counters();
-  const bool still = play_until("known points within 35 cm", 2, 600);
+  const bool still = play_until("fit the distances GraceUI knows", 2, 600);
   const std::uint64_t allocations = grace.state().allocations;
-  play(150);
   const ULONG held = scene.references();
-  check(listed == GRACEUI_OK && silent && at_first == "false" && on && first && still &&
-            grace.logged("listening to how the game uses its depth pictures") &&
-            grace.logged("frame leaves in write: a scene, 0.00167 to ") && grace.logged("the nearest is 1; near distance 0.0") &&
-            !grace.logged("the last that doesn't fit") && allocations == 0 && held == references + 1,
-        "depth test: it fits the scene that is there (D560)",
-        "before the switch %s, %s; on: %s; the first reading %s; lines with the known points %zu; %llu allocations on the "
+  const bool fits = listed == GRACEUI_OK && silent && at_first == "false" && on && first && still &&
+                    grace.logged("listening to how the game uses its depth pictures") &&
+                    has("format 19, that the frame leaves in write: a scene, 0.00167 to ") &&
+                    has("the nearest is 1; near distance 0.0500 m (the figure's 0.0500, the person's 0.05") &&
+                    has("; 20 of 20 known points within 35 cm, ") && has("near distance 0.0500 to 0.0500 m, and the known") &&
+                    !has("doesn't fit") && allocations == 0 && held == references + 1;
+  check(fits, "depth test: it fits the scene that is there (D560)",
+        "before the switch %s, %s; on: %s; the first reading %s; %zu lines on the readings; %llu allocations on the "
         "present thread; %lu references of the picture's, %lu before",
         at_first.c_str(), silent ? "nothing logged" : "SOMETHING LOGGED", on ? "yes" : "NO", first ? "told" : "NOT TOLD",
-        grace.times_logged("known points within 35 cm"), static_cast<unsigned long long>(allocations), held, references);
+        grace.times_logged("fit the distances GraceUI knows"), static_cast<unsigned long long>(allocations), held, references);
+  if (!fits) {
+    grace.print_log();
+    return;  // what follows would say nothing
+  }
 
   // 2. As the camera turns they fit too, counted apart.
   turning = 0.4f;
@@ -19473,12 +19500,15 @@ void run_depth_read(const std::wstring& dll) {
   turning = 0;
   const std::size_t lines = grace.times_logged("the depth test: ");
   play_until("the depth test: ", lines + 2, 600);
-  const bool moved = !grace.logged("the last that doesn't fit") && !grace.logged("0 of 0 as it moved; the camera's near");
+  const bool moved = !has("doesn't fit") && has("0 of 0 with the camera still, ");
   check(moved, "depth test: and as the camera turns", "%s", moved ? "every reading fits" : "NOT EVERY READING FITS");
 
   // 3. While the frames leave the picture now one way, now another, it isn't read.
   restless = true;
-  const bool doubted = play_until("times not read: its last frames didn't all leave it alike", 1, 1200);
+  for (int i = 0; i < 1200 && !has("times not read: its last frames didn't all leave it alike"); ++i) {
+    play(2);
+  }
+  const bool doubted = has("times not read: its last frames didn't all leave it alike");
   restless = false;
   play(60);
 
