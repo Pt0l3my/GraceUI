@@ -1630,11 +1630,13 @@ its own once the trial has answered. Writing to the game, (e), is ruled out.
 its switch "Listen to the depth picture" on GraceUI › Compatibility. What the trial finds goes here.
 
 *Later, 2027-01-02:* the owner ran the trial with prealpha.27 for 267 seconds, 16,039 frames. The game has **one** depth
-picture of the display's own size (`R32G8X24`, which a shader may read). It is changed some 220 times a frame, the game
-copies out of it once in every frame, and 16,022 of the frames left it in the same state, `write`. No view was made
-meanwhile, listening cost 0.097 ms a frame, and 126 changes in the whole run went unheard. Pictures of half and a quarter of
-the size and the shadows' were told apart by their sizes. So the picture can be found and its state known;
-whether it still holds the scene at the end of a frame is what listening can't tell. The question that follows is G60.
+picture of the display's own size (`R32G8X24`, which a shader may read), changed hundreds of times a frame, and copies out
+of it in every frame. No view was made meanwhile, and listening cost 0.097 ms a frame. Pictures of half and a quarter of the
+size and the shadows' were told apart by their sizes. So the picture can be found. **In which state a frame leaves it is not
+proved**: the trial had room for 256 changes waiting for their lists to be handed in, and this game makes some 900 in a
+frame, so that 10.7 million were dropped, two and a half times as many as were kept. Of what was kept, 16,022 frames ended
+in `write`. Whether the picture still holds the scene at the end of a frame is what listening can't tell either. The question
+that follows is G60.
 
 **Question.** The owner, on prealpha.25 (by EldenNet's K1495 and K1496): "the floating NPC menu gets rendered over
 everything in sight, this menu needs to be given a place in the 3D world so object can exist in front of it", and "The
@@ -1709,7 +1711,19 @@ two known distances, in each place.
 ## G60
 
 **May GraceUI read the game's depth picture at the end of each frame, so that anything may stand before a screen in the
-world?** · *Open: put to the owner 2027-01-02*
+world?** · *Decided 2027-01-02: (a), its first step*
+
+> "Allow the depth test" (the owner, 2027-01-02, to: "May GraceUI read the game's depth picture at the end of each frame,
+> starting with that test?")
+
+So: a switch of its own, off; while it is on and a floating menu is in sight, GraceUI reads a few points of the picture at
+the end of the frame and writes them to its log, and draws nothing with them. Cutting the floating menu by the picture is the
+step after, if the test says that it can be done.
+
+*Later the same day:* the owner was told with the question that the earlier trial had shown the picture can be found, which
+holds. That nearly every frame leaves it in the same state, which stood in this entry, doesn't (G59's note): the trial had
+dropped most of the changes. So the test first hears every change, and reads nothing until the frames before it have all
+ended alike with nothing missed. That is stricter than what was asked for, and the question stays as it was answered.
 
 **Question.** The owner, on prealpha.27: "yes it works, the floating manu is always behind my character, but I would like if
 that translucent area wasn't there around my character", and "can you make the translucent area around player character
@@ -1742,8 +1756,7 @@ picture is gone by the end of the frame, and then as a question of its own.
 
 - **A crash of the game**, if GraceUI were wrong about the picture's state: that is the gravest. So it reads only while
   listening has shown every frame to end alike, only while a floating menu is in sight, never in the frame in which the game
-  makes its pictures anew, and it turns itself off for the session at the first thing that doesn't fit. The trial ended
-  in another state in 17 of 16,039 frames; in such a frame nothing is read.
+  makes its pictures anew, and it turns itself off for the session at the first thing that doesn't fit.
 - **The wrong picture**, or an emptied one: it is believed only where it agrees with what EldenNet tells. Otherwise the
   outline is used, never a wrong hole.
 - **Other mods.** Beside ERSS or ReShade it stays off until tried there (D457).
