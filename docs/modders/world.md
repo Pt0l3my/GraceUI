@@ -186,6 +186,11 @@ A row with `"press": false` can't be pressed now: the button is greyed while it 
 it ("Too few runes" in a few words). Unlike `off`, it leaves the row as it looks. An older GraceUI passes both over: a
 click presses at once there, so weigh the press yourself when it comes.
 
+A row may have a word of its own for the button, where pressing it does something else than pressing the others: `"press":
+"Buy"` for the list, and `"press_word": "Buy in the shop"` on a row (up to 24 characters, since GraceUI 0.2.206, D555). The
+button says it while that row is looked at, and is as wide as the longest of them from the first. An older GraceUI passes it
+over and says the list's word.
+
 ### Only to look at
 
 `choose` false is for rows that nothing comes of yet, such as goods that can't be bought here: the player goes through them

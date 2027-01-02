@@ -1344,6 +1344,36 @@ TEST_CASE("a list with a button: a click looks, the button, Enter and a second c
   }
 }
 
+TEST_CASE("the button says what pressing the row looked at does, in a row's own words where it has some (D555)") {
+  for (const bool grid : {false, true}) {
+    CAPTURE(grid);
+    const std::string json = std::string(R"({"title": "Wares", "press": "Buy",)") + (grid ? R"("layout": "grid",)" : "") +
+                             R"("rows": [{"id": "jar", "label": "Jar"},
+                                {"id": "bell", "label": "Bell", "press_word": "Buy in the shop"},
+                                {"id": "horn", "label": "Horn", "press": false, "press_word": "Sell one", "why": "Worn"}]})";
+    ListView view;
+    view.set(body(json));
+    view.set_held(true);
+    CHECK(says(laid(view), "Buy"));
+    const Rect first = *view.button_box();
+    press(view, grid ? Key::right : Key::down);
+    DisplayList list = laid(view);
+    CHECK(says(list, "Buy in the shop"));
+    CHECK_FALSE(says(list, "Buy"));
+    CHECK(view.button_box()->w == first.w);  // it stays where it is, as wide as the longest of them
+    press(view, grid ? Key::right : Key::down);
+    list = laid(view);
+    CHECK(says(list, "Sell one"));
+    CHECK(says(list, "Worn"));
+    CHECK(view.button_box()->x == first.x);
+    CHECK(view.button_box()->w == first.w);
+    CHECK(press(view, Key::activate).kind == Kind::none);
+  }
+  CHECK(refused(R"({"title": "A", "press": "Buy", "rows": [{"id": "a", "label": "A", "press_word": 3}]})") != "");
+  CHECK(refused(R"({"title": "A", "press": "Buy", "rows": [{"id": "a", "label": "A",
+    "press_word": "Twenty-five characters or so"}]})") == "rows[0].press_word: longer than 24 characters");
+}
+
 TEST_CASE("the button's words: the key's cap, and why not beside it, within the panel at every size (D541)") {
   for (const bool grid : {false, true}) {
     for (const float scale : {0.75f, 1.0f, 1.5f, 3.0f}) {

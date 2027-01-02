@@ -4198,3 +4198,10 @@ From prealpha.26's round (your K1508), also without a change of yours:
   keys' words, at its foot and at the sorts' ends. So it is a little higher from the start than one without the keys was.
 - While lists and pictures keep coming, the light stays on what the pointer is on, and what is told of under the goods with
   it. A list a second or two sheets a second no longer matter for that.
+
+## 242. A row's own word on the button (2027-01-02, D555; 0.2.206)
+
+Your wish of K1520. Write `"press_word"` on a row whose press does something else than the list's `"press"` says: `"press":
+"Buy"` for the goods bought where the player stands, `"press_word": "Buy in the shop"` on one that opens the shop. At most 24
+characters. The button keeps the width of the longest of them. An older GraceUI passes the member over, so it needs no check
+of a version.

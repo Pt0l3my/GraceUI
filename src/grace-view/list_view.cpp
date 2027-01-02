@@ -227,7 +227,7 @@ bool read_list(std::string_view json, ListBody& out, std::string& why) {
             !words(one, "value_note", 40, row.value_note, where, why) || !words(one, "why", 120, row.why, where, why) ||
             !yes(one, "off", row.off, where, why) || !yes(one, "marked", row.marked, where, why) ||
             !yes(one, "dear", row.dear, where, why) || !yes(one, "press", row.press, where, why) ||
-            !yes(one, "apart", row.apart, where, why) ||
+            !words(one, "press_word", 24, row.press_word, where, why) || !yes(one, "apart", row.apart, where, why) ||
             !words(one, "kind", 60, row.kind, where, why) ||
             !numbered(one, "picture", row.picture, where, why) || !facts_of(one, row.facts, where, why)) {
           return false;
@@ -499,6 +499,10 @@ void ListView::turn(int by, ListAnswer& out) {
 
 bool ListView::may_press(std::size_t row) const noexcept {
   return row < body_.rows.size() && !body_.rows[row].off && body_.rows[row].press && body_.choose;
+}
+
+std::string_view ListView::press_word(std::size_t row) const noexcept {
+  return row < body_.rows.size() && !body_.rows[row].press_word.empty() ? body_.rows[row].press_word : body_.press;
 }
 
 std::size_t ListView::looked() const noexcept {
@@ -1012,9 +1016,17 @@ void ListView::draw_foot(Cursor& c, float pad) {
     const bool live = may_press(on);
     const float back_w = held_ && body_.back ? cap_w(pad_ ? "B" : "Esc", "Back") : 0.0f;
     const float tab_w = held_ && body_.tabs.size() > 1 && !body_.grid ? cap_w(pad_ ? "LB RB" : "Q E", "Tab") : 0.0f;
-    const float said = std::ceil(c.width(body_.press, TypeRole::ui));
+    // As wide for each row as for the longest word among them, so that it stays where it is as the player looks about.
+    const std::string_view word = press_word(on);
+    float longest = std::ceil(c.width(body_.press, TypeRole::ui));
+    for (const ListRow& r : body_.rows) {
+      if (!r.press_word.empty()) {
+        longest = std::max(longest, std::ceil(c.width(r.press_word, TypeRole::ui)));
+      }
+    }
+    const float said = std::ceil(c.width(word, TypeRole::ui));
     const float most = std::max(px(40), width_ - pad - x);
-    const Rect box{x, foot_top, std::min(most, said + 2 * px(16)), foot};
+    const Rect box{x, foot_top, std::min(most, longest + 2 * px(16)), foot};
     const std::uint8_t alpha = live ? 255 : 128;
     c.fill(box, live && down_button_ && over_button_ ? Colour::gold_press
                 : live && over_button_               ? Colour::gold_hi
@@ -1022,15 +1034,16 @@ void ListView::draw_foot(Cursor& c, float pad) {
            px(tokens::radius::control), alpha);
     const float ui = std::round(line_height(TypeRole::ui, c.s));
     const float words_w = std::min(said, box.w - 2 * px(6));
-    c.text(body_.press, TypeRole::ui, box.x + std::round((box.w - words_w) / 2), box.y + std::round((box.h - ui) / 2),
+    c.text(word, TypeRole::ui, box.x + std::round((box.w - words_w) / 2), box.y + std::round((box.h - ui) / 2),
            words_w + 1, Colour::on_gold, alpha);
     button_ = box;
     x = box.right() + px(14);
     // Why it can't be, in the room there is before the keys' words; one that is off says so where its note would be.
     if (on != npos && !body_.rows[on].press && !body_.rows[on].off && !body_.rows[on].why.empty()) {
       const float room = width_ - pad - x - back_w - tab_w;
-      const float why_w = std::min(room, std::ceil(c.width(body_.rows[on].why, TypeRole::ui_sm)));
-      if (why_w >= px(40)) {
+      const float whole = std::ceil(c.width(body_.rows[on].why, TypeRole::ui_sm));
+      const float why_w = std::min(room, whole);
+      if (why_w >= std::min(px(40), whole)) {  // a word as short as "Worn" too, and never a scrap of a longer one
         c.text(body_.rows[on].why, TypeRole::ui_sm, x, foot_top + std::round((foot - small) / 2), why_w + 1,
                Colour::rot);
         x += why_w + px(20);

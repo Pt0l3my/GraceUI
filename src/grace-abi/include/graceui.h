@@ -641,7 +641,9 @@ typedef struct GraceUiPlace {
  * click on a row then only looks at it, as the arrows do; the button, Enter, A, or a second click on the same row
  * presses it, and the mod hears GRACEUI_LIST_ROW with the row's id, as ever. A row with "press": false can be looked at
  * as any other, but not pressed: the button is greyed while it is, with the row's "why" beside it ("Too few runes"). An
- * older GraceUI passes both over: a click presses at once, and the mod is told of it.
+ * older GraceUI passes both over: a click presses at once, and the mod is told of it. A row's "press_word" (GraceUI
+ * 0.2.206, D555) is what the button says while that row is looked at, where it does something else than the others; an
+ * older GraceUI passes it over and says the list's word.
  *
  * Goods are a list too, as a shop's window has them (ABI 1.28, D524): "layout": "grid" lays the rows out as pictures,
  * "columns" across (3 to 8, else 5), each with its "value" under it and its "value_note", how many are left, at its
