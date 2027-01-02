@@ -98,6 +98,9 @@ class MessageRules {
   KeyBits holder_down() const noexcept { return holder_down_; }
   KeyBits holder_inert() const noexcept { return holder_inert_; }
   KeyBits hotkey_down() const noexcept { return hotkey_down_; }
+  // The mouse's buttons pressed while a holder had them and not yet let go, one bit each: a message that reaches the game
+  // since says nothing of them (invariant 8, D558). The window's own thread.
+  std::uint8_t hidden_buttons() const noexcept { return captured_buttons_; }
 
  private:
   Holder follow() noexcept;  // the holder now; a new one starts its own view of what is down

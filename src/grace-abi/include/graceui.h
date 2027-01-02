@@ -603,7 +603,7 @@ typedef struct GraceUiPlace {
                                without has_cap("world-object") passes it over */
   /* ABI 1.32 (D551): what is seen before the screen, such as the player's own character: GraceUI draws over the game's
    * picture and can't know it. Where a rod is nearer to the camera than the screen is, its outline is left free of the
-   * screen, with a soft edge of 3 cm; behind the screen it does nothing. And the screen takes the side of the person
+   * screen, its edge a pixel or two wide; behind the screen it does nothing. And the screen takes the side of the person
    * where the figure covers less of it. They glide as the camera does, each with the one of the same number in the place
    * before, so keep their order; with another count than before, the newest are taken at once. Copied before the call
    * returns. Read from a mod built with minor 32; a GraceUI without has_cap("world-front") passes them over. */

@@ -12,11 +12,6 @@ namespace {
 
 constexpr float kNearest = 0.05f;  // in front of the camera, at the least
 
-float smooth(float t) noexcept {
-  const float s = std::clamp(t, 0.0f, 1.0f);
-  return s * s * (3 - 2 * s);
-}
-
 }  // namespace
 
 FrontSeen front_seen(const WorldScreen& s) noexcept {
@@ -32,7 +27,7 @@ FrontSeen front_seen(const WorldScreen& s) noexcept {
   out.plane[0] = dot(s.seen.right, normal) / (s.lens * off);
   out.plane[1] = -dot(s.seen.up, normal) / (s.lens * off);
   out.plane[2] = dot(s.seen.forward, normal) / off - out.plane[0] * s.middle_x - out.plane[1] * s.middle_y;
-  out.edge = kFrontEdge * s.lens;
+  out.edge = kFrontEdge;
   // The part of the display the screen takes, and how near it comes.
   float left = 1.0e9f;
   float top = 1.0e9f;
@@ -76,7 +71,7 @@ FrontSeen front_seen(const WorldScreen& s) noexcept {
     rod.by = s.middle_y - dot(b, s.seen.up) * s.lens * rod.near_b;
     rod.radius = c.radius * s.lens;
     const float nearer = std::max(rod.near_a, rod.near_b);
-    const float reach = (rod.radius + out.edge) * nearer;
+    const float reach = rod.radius * nearer + out.edge;
     if (nearer <= farthest || std::max(rod.ax, rod.bx) + reach < left || std::min(rod.ax, rod.bx) - reach > right ||
         std::max(rod.ay, rod.by) + reach < top || std::min(rod.ay, rod.by) - reach > bottom) {
       continue;  // wholly behind the screen, or beside it
@@ -98,7 +93,7 @@ float left_of_it(const FrontSeen& f, float x, float y) noexcept {
     const float from_y = y - rod.ay - dy * t;
     const float away = std::sqrt(from_x * from_x + from_y * from_y);
     const float nearness = rod.near_a + (rod.near_b - rod.near_a) * t;
-    const float outside = smooth((away - rod.radius * nearness) / (f.edge * nearness));
+    const float outside = std::clamp((away - rod.radius * nearness) / f.edge + 0.5f, 0.0f, 1.0f);
     const float before = std::clamp((nearness - screen) / (kFrontNearer * screen), 0.0f, 1.0f);
     left = std::min(left, 1 - (1 - outside) * before);
   }
@@ -157,7 +152,7 @@ float4 ps_main(PS_IN input) : SV_Target {
     float t = saturate(dot(at - ends.xy, along) / max(dot(along, along), 1.0e-4f));
     float away = length(at - ends.xy - along * t);
     float nearness = lerp(rod.y, rod.z, t);
-    float outside = smoothstep(0.0f, 1.0f, (away - rod.x * nearness) / (plane.w * nearness));
+    float outside = saturate((away - rod.x * nearness) / plane.w + 0.5f);
     float before = saturate((nearness - screen) / (0.02f * screen));
     left = min(left, 1.0f - (1.0f - outside) * before);
   }

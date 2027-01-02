@@ -147,6 +147,86 @@ TEST_CASE("DirectInput mouse: at rest while a holder has it; a held button hidde
   CHECK(seen.buttons[1] == 0x80);
 }
 
+TEST_CASE("DirectInput: two mice and two keyboards, each by itself: a read of one never lets out what the other holds "
+          "(D558)") {
+  const int devices[2] = {};  // names
+  for (const bool other_first : {false, true}) {
+    CAPTURE(other_first);
+    Capture capture;
+    MouseLedger mice;
+    KeyboardLedger keyboards;
+    bool button = false;
+    bool key = false;
+    const auto read_both = [&](bool held, std::int64_t now) {  // what is held, on the first of each alone
+      for (int turn = 0; turn < 2; ++turn) {
+        const bool first = (turn == 0) != other_first;
+        MouseState state;
+        Keyboard keys;
+        if (first && held) {
+          state.buttons[1] = 0x80;
+          keys.down(kW);
+        }
+        mice.filter(state, capture, now, &devices[first ? 0 : 1]);
+        keyboards.filter(keys.bytes, capture, KeyBits{}, KeyBits{}, now, KeyBits{}, &devices[first ? 0 : 1]);
+        if (first) {
+          button = state.buttons[1] != 0;
+          key = keys.bytes[kW] != 0;
+        }
+      }
+    };
+    REQUIRE(capture.request(1, Kind::panel, want_all, kReady, kStart).answer == Answer::granted);
+    int given = 0;
+    for (int i = 1; i < 200; ++i) {
+      if (i == 10) {
+        CHECK(mice.latest() == 2);
+        capture.close(Closed::released, kStart + i * 16 - 8);  // both still held
+      }
+      read_both(true, kStart + i * 16);
+      given += (button ? 1 : 0) + (key ? 1 : 0);
+    }
+    CHECK(given == 0);
+    CHECK(mice.masked() == 2);
+    CHECK(mice.given() == 0);
+    CHECK(mice.devices() == 2);
+    read_both(false, kStart + 4000);
+    read_both(true, kStart + 4016);  // pressed anew: the game's
+    CHECK(button);
+    CHECK(key);
+    CHECK(mice.given() == 2);
+    CHECK(keyboards.given(kStart + 4016));
+  }
+}
+
+TEST_CASE("DirectInput: a device no longer read says nothing, and gives its place up (D558)") {
+  Capture capture;
+  MouseLedger ledger;
+  const int devices[8] = {};
+  const auto read_one = [&](int device, bool left, std::int64_t now) {
+    MouseState state;
+    state.buttons[0] = left ? 0x80 : 0;
+    ledger.filter(state, capture, now, &devices[device]);
+    return state.buttons[0] != 0;
+  };
+  CHECK(read_one(0, true, kStart));  // pulled out with its button down
+  CHECK_FALSE(read_one(1, false, kStart + 16));
+  CHECK(ledger.latest() == 1);
+  CHECK_FALSE(read_one(1, false, kStart + 1200));
+  CHECK(ledger.latest() == 0);
+  CHECK(ledger.given() == 0);
+  for (int i = 2; i < 8; ++i) {  // one after another, as a game that makes its device anew
+    const std::int64_t at = kStart + 1200 + i * 1100;
+    CHECK_FALSE(read_one(i, false, at));
+    REQUIRE(capture.request(1, Kind::panel, want_all, kReady, at + 10).answer == Answer::granted);
+    CHECK_FALSE(read_one(i, true, at + 20));
+    capture.close(Closed::released, at + 30);
+    CHECK_FALSE(read_one(i, true, at + 40));
+    CHECK_FALSE(read_one(i, false, at + 60));
+    CHECK(read_one(i, true, at + 80));
+    CHECK_FALSE(read_one(i, false, at + 90));
+  }
+  CHECK(ledger.devices() == 4);
+}
+
 TEST_CASE("XInput: untouched, packet number included, while no holder has ever had input") {
   Capture capture;
   PadLedger pads;

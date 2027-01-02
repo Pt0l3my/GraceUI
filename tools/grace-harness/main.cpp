@@ -1816,6 +1816,7 @@ constexpr std::uint32_t kPanelKind = GRACEUI_TEST_KIND_PANEL;
 constexpr UINT kScanA = 0x1E;
 constexpr UINT kScanK = 0x25;
 constexpr UINT kScanEscape = 0x01;
+constexpr UINT kScanBack = 0x0E;
 constexpr UINT kScanF5 = 0x3F;
 
 class GameInput {
@@ -5014,7 +5015,7 @@ void run_menu(const std::wstring& dll) {
     Sleep(20);
   }
   menu = menu_after(game, grace, grace.menu().lists);
-  check(field_hints == "Enter  Set    Esc  Cancel" && typed_scale == "1.4" && std::fabs(typed_layout - 1.4f) < 0.001f &&
+  check(field_hints == "Enter  Set    Esc  Close menu" && typed_scale == "1.4" && std::fabs(typed_layout - 1.4f) < 0.001f &&
             bounds_shown && kept_scale == "1.4" && refusals_after == refusals_before &&
             grace.setting("ui.scale") == "1.25" && std::strcmp(menu.focused, "setting:ui.scale") == 0,
         "menu: a slider's typed entry",
@@ -5108,7 +5109,6 @@ void run_menu(const std::wstring& dll) {
   };
   const GraceUiTestMenu before_esc = grace.menu();
   const GraceUiTestState alloc_before = grace.state();
-  press(window, VK_ESCAPE, kScanEscape);
   press(window, VK_ESCAPE, kScanEscape);
   for (int i = 0; i < 100 && grace.menu().open != 0; ++i) {
     frames(game, 1);  // one at a time, so that what is drawn after input went back is seen
@@ -5223,7 +5223,6 @@ void run_menu(const std::wstring& dll) {
   fade_for(200);
   const GraceUiTestMenu still_before = grace.menu();
   press(window, VK_ESCAPE, kScanEscape);
-  press(window, VK_ESCAPE, kScanEscape);
   for (int i = 0; i < 50 && grace.menu().open != 0; ++i) {
     frames(game, 1);
     Sleep(20);
@@ -5257,7 +5256,6 @@ void run_menu(const std::wstring& dll) {
     Sleep(20);
   }
   press(window, VK_ESCAPE, kScanEscape);
-  press(window, VK_ESCAPE, kScanEscape);
   for (int i = 0; i < 50 && grace.menu().open != 0; ++i) {
     frames(game, 1);
     Sleep(20);
@@ -5277,7 +5275,6 @@ void run_menu(const std::wstring& dll) {
   press(window, VK_PRIOR, 0x49);
   menu = menu_after(game, grace, menu.lists);
   const std::uint32_t body_back = menu.body_fade_frames - before_pages.body_fade_frames - body_next;
-  press(window, VK_ESCAPE, kScanEscape);
   press(window, VK_ESCAPE, kScanEscape);
   for (int i = 0; i < 50 && grace.menu().open != 0; ++i) {
     frames(game, 1);
@@ -6474,14 +6471,14 @@ void run_menu_map(const std::wstring& dll) {
   // 1. F5 opens the menu on the demo space; the rail is walked to Records' last page, The isle.
   press(window, VK_F5, kScanF5);
   GraceUiTestMenu menu = menu_after(game, grace, 0);
-  press(window, VK_ESCAPE, kScanEscape);  // to the rail
+  press(window, VK_BACK, kScanBack);  // to the rail
   menu = menu_after(game, grace, menu.lists);
   for (int i = 0; i < 40 && std::string_view(menu.focused) != "rail:demo.map"; ++i) {
     if (std::string_view(menu.focused) == "rail:records") {
       press(window, VK_RETURN, 0x1C);  // Records opens, on its first page
       menu = menu_after(game, grace, menu.lists);
       if (std::string_view(menu.focused).rfind("rail:", 0) != 0) {
-        press(window, VK_ESCAPE, kScanEscape);  // back to the rail, if Enter took focus into the page
+        press(window, VK_BACK, kScanBack);  // back to the rail, if Enter took focus into the page
         menu = menu_after(game, grace, menu.lists);
       }
       continue;
@@ -6593,7 +6590,7 @@ void run_menu_map(const std::wstring& dll) {
   press(window, 'R', 0x13);
   menu = menu_after(game, grace, menu.lists);
   const bool home = shows_soon("Facing north, from straight above. The whole map.");
-  press(window, VK_ESCAPE, kScanEscape);
+  press(window, VK_BACK, kScanBack);
   menu = menu_after(game, grace, menu.lists);
   check(east && frame.found && tilted && home && std::string_view(menu.page) == "demo.map" &&
             std::string_view(menu.focused) == "map:isle",
@@ -6751,9 +6748,7 @@ void run_menu_map(const std::wstring& dll) {
         answer_name(notes_answer.answer), g_told, while_typing.open == 1 ? "open" : "CLOSED", while_typing.page,
         in_search.open == 1 ? "open" : "CLOSED", in_search.focused, typed_through);
   table->disconnect(typist.answer.consumer);
-  press(window, VK_ESCAPE, 0x01);  // out of the search
-  step(4);
-  press(window, VK_F5, kScanF5);
+  press(window, VK_ESCAPE, kScanEscape);  // out of the search, and of the menu: nothing was typed (D557)
   faded_out(game, grace);
   table->set_hotkey_enabled(demo.answer.consumer, page_key, 0);
   step(4);
@@ -6808,10 +6803,10 @@ void run_menu_map(const std::wstring& dll) {
   // The marks from the atlas (D313): baked at warm-up, every lantern its glow, disc, halo and lamp, four quads or more.
   const GraceUiTestMenu marks = grace.menu();
   const bool baked = marks.map_sprites == 1 && marks.sprites_drawn >= 4 * 4;
-  press(window, VK_ESCAPE, kScanEscape);  // back to moving the map
+  press(window, VK_BACK, kScanBack);  // back to moving the map
   step(4);
   const bool walk_ended = grace.menu_shows("Facing north") != 0;
-  press(window, VK_ESCAPE, kScanEscape);  // done moving it
+  press(window, VK_BACK, kScanBack);  // done moving it
   step(4);
   press(window, VK_F5, kScanF5);  // the menu closes: the isle was seen
   faded_out(game, grace);
@@ -6984,14 +6979,14 @@ void run_menu_graph(const std::wstring& dll) {
   // 1. F5 opens the menu on the demo space; the rail is walked to Records' last page, The year.
   press(window, VK_F5, kScanF5);
   GraceUiTestMenu menu = menu_after(game, grace, 0);
-  press(window, VK_ESCAPE, kScanEscape);  // to the rail
+  press(window, VK_BACK, kScanBack);  // to the rail
   menu = menu_after(game, grace, menu.lists);
   for (int i = 0; i < 40 && std::string_view(menu.focused) != "rail:demo.year"; ++i) {
     if (std::string_view(menu.focused) == "rail:records") {
       press(window, VK_RETURN, 0x1C);
       menu = menu_after(game, grace, menu.lists);
       if (std::string_view(menu.focused).rfind("rail:", 0) != 0) {
-        press(window, VK_ESCAPE, kScanEscape);
+        press(window, VK_BACK, kScanBack);
         menu = menu_after(game, grace, menu.lists);
       }
       continue;
@@ -7142,8 +7137,8 @@ void run_menu_graph(const std::wstring& dll) {
   // 3b. Its chains (1.30, proposal 0021): Esc twice ends the exploring; ↓ is the first keeper's row; → lights its first
   // step, Enter frames the chain, the others falling back; the row drawn within the list's bound. Then back to the
   // graph, exploring again, for the long journey.
-  press(window, VK_ESCAPE, kScanEscape);
-  press(window, VK_ESCAPE, kScanEscape);
+  press(window, VK_BACK, kScanBack);
+  press(window, VK_BACK, kScanBack);
   menu = menu_after(game, grace, menu.lists);
   press(window, VK_DOWN, 0x50);
   menu = menu_after(game, grace, menu.lists);
@@ -7159,7 +7154,7 @@ void run_menu_graph(const std::wstring& dll) {
         "graph: a keeper's chain, its row's first step lit and the chain framed (1.30, proposal 0021)",
         "focus %s; the row's hint %s; the menu %s; the list %u vertices of 13,107", on_row.c_str(),
         row_hint ? "shown" : "NOT SHOWN", framed.off == 0 ? "on" : "TURNED OFF", framed.vertices);
-  press(window, VK_ESCAPE, kScanEscape);
+  press(window, VK_BACK, kScanBack);
   for (int i = 0; i < 30 && std::string_view(menu.focused) != "graph:year"; ++i) {
     press(window, VK_UP, 0x48);
     menu = menu_after(game, grace, menu.lists);
@@ -7222,8 +7217,8 @@ void run_menu_graph(const std::wstring& dll) {
         "parts watched and published %d of 11 (the largest %zu bytes); the menu %s; the list %u vertices of 13,107; its "
         "layout and tessellation %u us at worst of eight frames", long_watched, largest,
         long_drawn.off == 0 ? "on" : "TURNED OFF", long_drawn.vertices, slowest);
-  press(window, VK_ESCAPE, kScanEscape);
-  press(window, VK_ESCAPE, kScanEscape);
+  press(window, VK_BACK, kScanBack);
+  press(window, VK_BACK, kScanBack);
   press(window, VK_F5, kScanF5);
   frames(game, 2);
   // 5. The menu opened again on the year, its pictures as they were: the batch drawn serves, nothing uploaded (G47).
@@ -8137,7 +8132,7 @@ void run_menu_space(const std::wstring& dll) {
   const GraceUiSpaceDesc other = game_space(other_pages, space.settings);
   const GraceUiStatus second = table->register_pages(lantern.answer.consumer, &other);
   frames(game, 3);
-  press(window, VK_ESCAPE, kScanEscape);
+  press(window, VK_BACK, kScanBack);
   for (int i = 0; i < 6; ++i) {
     press(window, VK_UP, 0x48);
   }
@@ -8365,7 +8360,7 @@ void run_menu_flow(const std::wstring& dll) {
 
   // 5. Once a session: the player goes to Overview by the rail and closes the menu; opened again, though the state
   // still says start, it opens where it was left.
-  press(window, VK_ESCAPE, kScanEscape);  // to the rail: the flow's category's row
+  press(window, VK_BACK, kScanBack);  // to the rail: the flow's category's row
   menu = menu_after(game, grace, grace.menu().lists);
   const std::string rail_row = menu.focused;
   press(window, VK_DOWN, 0x50);
@@ -11796,7 +11791,7 @@ void run_page_shots(const std::wstring& dll) {
         break;
       }
       // The mod's pages are done: GraceUI's own, by the rail's foot link (Esc to the rail, down to its end, Enter).
-      press(window, VK_ESCAPE, kScanEscape);
+      press(window, VK_BACK, kScanBack);
       for (int i = 0; i < 40; ++i) {
         press(window, VK_DOWN, 0x50);
       }
@@ -12010,7 +12005,7 @@ void run_typing(const std::wstring& dll) {
   menu = menu_after(game, grace, menu.lists);
   const bool on_keeper = down_to(game, grace, window, "setting:lantern.keeper");
   press(window, VK_RETURN, 0x1C);
-  const bool editing = until_shows(game, grace, "Enter  Save    Esc  Cancel");
+  const bool editing = until_shows(game, grace, "Enter  Save    Esc  Close menu");
   post_text(window, L" Orla");
   until_shows(game, grace, "The north keeper Orla");
   inject_key('Q', 0x10, true);  // a real press: its character comes before its release, as a keyboard's does
@@ -12036,7 +12031,7 @@ void run_typing(const std::wstring& dll) {
 
   // 2. The IME's composition window at the field's caret, inside its field, while it edits; Escape drops the edit.
   press(window, VK_RETURN, 0x1C);
-  until_shows(game, grace, "Enter  Save    Esc  Cancel");
+  until_shows(game, grace, "Enter  Save    Esc  Close menu");
   frames(game, 3);
   const MenuBounds field = menu_bounds(grace, "setting:lantern.keeper");
   SendMessageW(window, WM_IME_STARTCOMPOSITION, 0, 0);
@@ -12061,7 +12056,7 @@ void run_typing(const std::wstring& dll) {
   post_text(window, L"!");
   until_shows(game, grace, "Orla!");
   press(window, VK_ESCAPE, kScanEscape);
-  const bool dropped = until_shows(game, grace, "Enter  Edit    R  Reset    Esc  Back") &&
+  const bool dropped = until_shows(game, grace, "Enter  Edit    R  Reset    Esc  Close menu    Backspace  Back") &&
                        grace.menu_shows("Orla!") == 0;
   check(in_field && dropped, "typing: the IME at the caret",
         "the composition window at %ld,%ld in a client area of %ldx%ld; the field at %.0f,%.0f %.0fx%.0f in the back "
@@ -12071,7 +12066,7 @@ void run_typing(const std::wstring& dll) {
 
   // 3. The clipboard: Ctrl+A and Ctrl+C put the field's text on it; Ctrl+V pastes the clipboard's, one paragraph.
   press(window, VK_RETURN, 0x1C);
-  until_shows(game, grace, "Enter  Save    Esc  Cancel");
+  until_shows(game, grace, "Enter  Save    Esc  Close menu");
   ctrl_press('A', kScanA);
   ctrl_press('C', 0x2E);
   frames(game, 5);
@@ -12094,7 +12089,7 @@ void run_typing(const std::wstring& dll) {
   table->publish(mod, keeper_state.data(), keeper_state.size());
   until_shows(game, grace, "Lantern warden");
   press(window, VK_RETURN, 0x1C);
-  until_shows(game, grace, "Enter  Save    Esc  Cancel");
+  until_shows(game, grace, "Enter  Save    Esc  Close menu");
   post_text(window, L" too");
   until_shows(game, grace, "Lantern warden too");
   const MenuBounds oil = menu_bounds(grace, "setting:lantern.oil_token");
@@ -12106,10 +12101,12 @@ void run_typing(const std::wstring& dll) {
   const Json click_sent = take_command(game, table, mod);
   menu = menu_after(game, grace, menu.lists);
   const bool acted = std::string_view(menu.focused) == "setting:lantern.oil_token" &&
-                     until_shows(game, grace, "Enter  Set    Esc  Cancel");
+                     until_shows(game, grace, "Enter  Set    Esc  Close menu");
   check(oil.found && click_sent.is_object() && click_sent["args"]["value"] == "Lantern warden too" && acted,
         "typing: a click elsewhere", "sent %s; and the click opened the control it was made on %s (focus %s)",
         click_sent.is_object() ? click_sent.dump().c_str() : "NOTHING", acted ? "yes" : "NO", menu.focused);
+  post_text(window, L"x");  // something typed: the first Esc is the field's, else the menu's (D557)
+  menu = menu_after(game, grace, menu.lists);
   press(window, VK_ESCAPE, kScanEscape);
   menu = menu_after(game, grace, menu.lists);
 
@@ -12117,7 +12114,7 @@ void run_typing(const std::wstring& dll) {
   const bool on_token = down_to(game, grace, window, "setting:lantern.oil_token");
   const bool missing = grace.menu_shows("Missing") != 0;  // the control, and the help line's default
   press(window, VK_RETURN, 0x1C);
-  const bool masked_open = until_shows(game, grace, "Enter  Set    Esc  Cancel");
+  const bool masked_open = until_shows(game, grace, "Enter  Set    Esc  Close menu");
   post_text(window, L"tok-9431");
   frames(game, 5);
   menu = menu_after(game, grace, grace.menu().lists);
@@ -12150,20 +12147,20 @@ void run_typing(const std::wstring& dll) {
   }
   const bool on_name = down_to(game, grace, window, "field:hire/0/name", 24);
   press(window, VK_RETURN, 0x1C);
-  until_shows(game, grace, "Enter  Next    Esc  Done    Ctrl+V  Paste");
+  until_shows(game, grace, "Enter  Next    Esc  Close menu    Ctrl+V  Paste");
   post_text(window, L"Wren Hale");
   until_shows(game, grace, "Wren Hale");
   press(window, VK_RETURN, 0x1C);
   const bool moved_on = until_focused(game, grace, "field:hire/0/post");
   press(window, VK_RETURN, 0x1C);
-  until_shows(game, grace, "Enter  Next    Esc  Done    Ctrl+V  Paste");
+  until_shows(game, grace, "Enter  Next    Esc  Close menu    Ctrl+V  Paste");
   post_text(window, L"Bell tower");
   until_shows(game, grace, "Bell tower");
   press(window, VK_RETURN, 0x1C);
   // Notes: a prose field (D251), its several lines in the editor's prose well; Enter moves on from it too.
   const bool on_notes = until_focused(game, grace, "field:hire/0/notes");
   press(window, VK_RETURN, 0x1C);
-  const bool prose_open = until_shows(game, grace, "↑ ↓  Line    Enter  Next    Esc  Done    Ctrl+V  Paste");
+  const bool prose_open = until_shows(game, grace, "↑ ↓  Line    Enter  Next    Esc  Close menu    Ctrl+V  Paste");
   post_text(window, L"Tidewise");
   until_shows(game, grace, "Tidewise");
   press(window, VK_RETURN, 0x1C);
@@ -12189,7 +12186,7 @@ void run_typing(const std::wstring& dll) {
   }
   const bool on_ward = std::strcmp(grace.menu().focused, "secret:lantern.keepers/k1") == 0;
   press(window, VK_RETURN, 0x1C);
-  until_shows(game, grace, "Enter  Set    Esc  Cancel");
+  until_shows(game, grace, "Enter  Set    Esc  Close menu");
   post_text(window, L"ember");
   frames(game, 5);
   menu = menu_after(game, grace, grace.menu().lists);
@@ -12255,6 +12252,8 @@ void run_typing(const std::wstring& dll) {
   const std::string opened_on = std::string(grace.menu().page) + ", " + grace.menu().focused;
   ctrl_press('F', 0x21);
   const bool ctrl_f = until_shows(game, grace, "↑ ↓  Choose    Enter  Open    Esc  Close");
+  post_text(window, L"q");  // with nothing typed it would close the menu (D557)
+  until_shows(game, grace, "q");
   press(window, VK_ESCAPE, kScanEscape);
   const bool closed = until_shows(game, grace, "↑ ↓  Choose    Enter  Open    Esc  Close", true);
   check(search_open && found && opened && ctrl_f && closed, "typing: search",
@@ -12289,7 +12288,7 @@ void run_typing(const std::wstring& dll) {
   menu = menu_after(game, grace, grace.menu().lists);
   const bool on_name_again = down_to(game, grace, window, "field:hire/0/name", 24);
   press(window, VK_RETURN, 0x1C);
-  until_shows(game, grace, "Enter  Next    Esc  Done    Ctrl+V  Paste");
+  until_shows(game, grace, "Enter  Next    Esc  Close menu    Ctrl+V  Paste");
   post_text(window, L"Ash Moor");
   until_shows(game, grace, "Ash Moor");
   press(window, VK_F5, kScanF5);
@@ -12304,7 +12303,7 @@ void run_typing(const std::wstring& dll) {
   }
   press(window, VK_F5, kScanF5);
   menu = menu_after(game, grace, grace.menu().lists);
-  const bool kept = until_shows(game, grace, "Ash Moor") && menu_says(grace, "Enter  Type    Esc  Back") &&
+  const bool kept = until_shows(game, grace, "Ash Moor") && menu_says(grace, "Enter  Type    Esc  Close menu") &&
                     std::strcmp(grace.menu().focused, "field:hire/0/name") == 0;
   check(on_name_again && shut && kept, "typing: the close routine keeps a form's text",
         "F5 while Name was edited closed the menu %s; reopened on %s, not editing, its text kept %s",
@@ -12429,7 +12428,7 @@ void run_master(const std::wstring& dll) {
   // 3. → into the detail, Esc back to the chosen row; then F5: the menu lets the list and the member go.
   press(window, VK_RIGHT, 0x4D);
   const bool into = until_focused(game, grace, "tab:lamp");
-  press(window, VK_ESCAPE, kScanEscape);
+  press(window, VK_BACK, kScanBack);
   const bool back = until_focused(game, grace, "item:lantern.lamps/fish-steps");
   press(window, VK_F5, kScanF5);
   const bool member_gone = heard(game, table, mod, GRACEUI_EVENT_UNWATCHED, "lantern.lamp/fish-steps");
@@ -14033,10 +14032,14 @@ void run_menu_pad(const std::wstring& dll) {
   // field and within the window, on the newest accessor; B let the field go and closed it. Search opened from the
   // keyboard opens none.
   press(window, VK_OEM_2, 0x35);
-  menu = menu_after(game, grace, menu.lists);
-  const std::string key_search(menu.focused);
+  post_text(window, L"/");  // its character, which no posted press brings here
+  const bool opened_by_key = until_shows(game, grace, "↑ ↓  Choose    Enter  Open    Esc  Close");
+  const std::string key_search = opened_by_key ? std::string(grace.menu().focused) : std::string("no field");
+  post_text(window, L"q");  // with nothing typed Esc would close the menu (D557)
+  menu = menu_after(game, grace, grace.menu().lists);
   press(window, VK_ESCAPE, 0x01);
-  menu = menu_after(game, grace, menu.lists);
+  until_shows(game, grace, "↑ ↓  Choose    Enter  Open    Esc  Close", true);
+  menu = grace.menu();
   const std::array<LONG, 8> after_keys = calls();
   const bool beside = at_y[3] >= 0 && at_y[4] >= 0 && at_y[5] > 0 && at_y[6] > 0 && at_y[3] + at_y[5] <= 900 &&
                       at_y[4] + at_y[6] <= 1080;
@@ -19093,7 +19096,7 @@ void run_depth_trial(const std::wstring& dll) {
   note("the menu is open at \"%s\", %u hooks", menu.focused, hooks_before);
   const std::string at_first = grace.setting("ui.trial.depth");
   for (int i = 0; i < 4 && !std::string_view(menu.focused).starts_with("rail:"); ++i) {
-    press(window, VK_ESCAPE, 0x01);
+    press(window, VK_BACK, kScanBack);
     menu = menu_after(game, grace, menu.lists);
     if (menu.open == 0) {
       press(window, VK_F5, kScanF5);
@@ -20174,6 +20177,30 @@ void run_pointer_list(const std::wstring& dll) {
         "lit; turned back, from %.0f: \"%s\"",
         at_rest.focused, at_rest.corners[0], rested_x, std::min({c[0], c[4]}), std::max({c[2], c[6]}), moved_on.focused,
         came_back.corners[0], came_back.focused);
+
+  // The right button held, the camera turns and the screen passes under the pointer: nothing is lit, and a click does
+  // nothing (the owner on prealpha.27, D558). As the button comes up the pointer counts again, from where it is.
+  move_to("ferry");
+  const std::string before_it = grace.standing(stall).focused;
+  PostMessageW(window, WM_RBUTTONDOWN, MK_RBUTTON, 0);
+  wait(120);
+  int lit = 0;
+  for (int i = 0; i < 16; ++i) {
+    orbit = static_cast<float>(i < 8 ? i + 1 : 15 - i) * -1.5f;
+    wait(20);
+    lit += grace.standing(stall).focused[0] != '\0' ? 1 : 0;
+  }
+  button(true);
+  button(false);
+  wait(80);
+  const std::string turning_click = heard();
+  PostMessageW(window, WM_RBUTTONUP, 0, 0);
+  wait(250);
+  const std::string after_it = grace.standing(stall).focused;
+  check(before_it == "ferry" && lit == 0 && turning_click == "nothing" && after_it == "ferry",
+        "pointer list: no pointer while the camera turns",
+        "\"%s\" lit before; lit at %d of 16 looks; a click meanwhile: %s; the button up: \"%s\" lit", before_it.c_str(), lit,
+        turning_click.c_str(), after_it.c_str());
 
   // 12. All of it in a game that gives the mouse's own motion, as raw input does, which moves the pointer in the frame and
   // not by the window's messages (D232): this game's way.

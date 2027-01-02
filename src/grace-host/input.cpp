@@ -815,6 +815,7 @@ namespace {
 
 // The turning of the camera began or ended: its mod, or the list GraceUI draws for it, is told.
 void tell_look(std::uint32_t generation, bool begun) noexcept {
+  hooks::wake();  // a list under the pointer, whosever, lets go of it, or has it again (D558)
   grace::input::HolderMail* mail = g_mail.load(std::memory_order_acquire);
   if (mail == nullptr || !mail->active(generation)) {
     return;

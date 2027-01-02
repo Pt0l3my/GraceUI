@@ -612,6 +612,13 @@ void note_read(counters::Poll kind, std::int64_t now_ticks) noexcept {
 }
 #endif
 
+// The flags by which a mouse message names the buttons held (MK_LBUTTON and its like).
+constexpr WPARAM hidden_flags(std::uint8_t buttons) noexcept {
+  return ((buttons & 1u) != 0 ? MK_LBUTTON : 0u) | ((buttons & 2u) != 0 ? MK_RBUTTON : 0u) |
+         ((buttons & 4u) != 0 ? MK_MBUTTON : 0u) | ((buttons & 8u) != 0 ? MK_XBUTTON1 : 0u) |
+         ((buttons & 16u) != 0 ? MK_XBUTTON2 : 0u);
+}
+
 template <bool kUnicode, int kSlot>
 LRESULT CALLBACK window_filter(HWND window, UINT message, WPARAM wparam, LPARAM lparam) noexcept {
   if (message >= 0xC000u && message == input::cursor_message() && window == input::window()) {
@@ -627,6 +634,9 @@ LRESULT CALLBACK window_filter(HWND window, UINT message, WPARAM wparam, LPARAM 
       const counters::CountingScope counting;
       try {
         outcome = route(window, message, wparam, lparam, kUnicode);
+        if (outcome.route == Route::game && outcome.device == grace::input::want_mouse && message != WM_INPUT) {
+          wparam &= ~hidden_flags(input::messages().hidden_buttons());
+        }
 #if defined(GRACEUI_TEST_EXPORTS)
         if (outcome.route == Route::game && outcome.passed >= 0 && input::capture().holder().takes(outcome.device)) {
           counters::count_passed(static_cast<counters::Passed>(outcome.passed));
@@ -660,6 +670,17 @@ constinit GetDeviceStateFn g_get_device_state[kDirectInputTargets] = {};
 constinit thread_local int t_dinput_depth = 0;
 constinit std::atomic<bool> g_told_other_read{false};
 
+// A mouse button still held as the holder let go (invariant 8): the log says that the game doesn't get it, a few times.
+void say_held_back(std::uint8_t buttons) noexcept {
+  static constinit std::atomic<int> said{0};
+  if (said.load(std::memory_order_relaxed) < 5 && said.fetch_add(1, std::memory_order_relaxed) < 5) {
+    log_line("the input was let go with a mouse button held (%s): hidden from the game until it comes up; mice read so "
+             "far: %u",
+             buttons == 1u ? "the left" : buttons == 2u ? "the right" : "several, or another",
+             static_cast<unsigned>(input::mouse().devices()));
+  }
+}
+
 void filter_device_state(IDirectInputDevice8W* device, DWORD size, void* data) noexcept {
   const std::int64_t start = ticks();
   {
@@ -684,7 +705,7 @@ void filter_device_state(IDirectInputDevice8W* device, DWORD size, void* data) n
         std::memcpy(before, keys, sizeof before);
 #endif
         input::keyboard().filter(keys, input::capture(), input::hidden_keys(), input::hotkeys().bare(), now,
-                                 input::hotkeys().passing());  // a page key's press let through (D306)
+                                 input::hotkeys().passing(), device);  // a page key's press let through (D306)
 #if defined(GRACEUI_TEST_EXPORTS)
         if (std::memcmp(before, keys, sizeof before) != 0) {
           counters::count_masked(counters::dinput_keyboard, input::capture().holder().holds());
@@ -719,7 +740,9 @@ void filter_device_state(IDirectInputDevice8W* device, DWORD size, void* data) n
         for (unsigned i = 0; i < 8; ++i) {
           view.buttons[i] = mouse.rgbButtons[i];
         }
-        input::mouse().filter(view, input::capture(), now);
+        if (const std::uint8_t held = input::mouse().filter(view, input::capture(), now, device); held != 0) {
+          say_held_back(held);
+        }
 #if defined(GRACEUI_TEST_EXPORTS)
         bool changed = view.x != mouse.lX || view.y != mouse.lY || view.z != mouse.lZ;
         for (unsigned i = 0; i < 8; ++i) {

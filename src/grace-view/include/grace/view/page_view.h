@@ -48,6 +48,7 @@ enum class Key : std::uint8_t {
   scroll_up, scroll_down, toggle_hints,
   quick,  // the pad's Start (§5.4): the space's Quick switches, from anywhere in the menu (D252)
   find,   // F, or the right stick's press: a moving map's item nearest its middle, the focus walk (D312)
+  leave,  // the keyboard's Esc: the menu closes, but for what lies over the page, which goes first (D557)
 };
 
 struct Input {
@@ -344,9 +345,10 @@ class PageView {
   // (pasted()), and every other key is the field's. Enter keeps the text (a setting's is sent, a form field's moves on
   // to the next field, a row secret's is sent, search opens the chosen setting's row); Tab keeps it and moves on;
   // Escape leaves (a setting's and a secret's edit is dropped, a form field keeps its text, search empties). The
-  // menu's close routine ends an edit as Escape does, a form's fields staying for the next open (G38 (2)).
+  // menu's close routine ends an edit as Escape does, a form's fields staying for the next open (G38 (2)). `leave` is
+  // the keyboard's Esc: as `escape`, and the menu closes with it where nothing was typed (D557).
   enum class EditKey : std::uint8_t {
-    left, right, up, down, home, end, backspace, erase, enter, escape, tab, select_all, copy, cut,
+    left, right, up, down, home, end, backspace, erase, enter, escape, tab, select_all, copy, cut, leave,
   };
   struct EditInput {
     EditKey key = EditKey::enter;
@@ -759,8 +761,11 @@ class PageView {
     std::string editor_field;                    // an editor's field
     std::size_t item = static_cast<std::size_t>(-1);  // a list's item, or none
     bool prose = false;                          // wraps; ↑ ↓ move by line
+    std::string was;                             // its text as the edit began
   };
   Edit edit_;
+  // Whether Esc goes to what lies over the page, or to what was typed, before it closes the menu (D557).
+  bool takes_escape() const;
   void start_edit(EditKind kind, std::string id, std::string_view text, std::size_t max, bool masked,
                   const protocol::PageBlock* block = nullptr, protocol::Json row_key = {});
   Action finish_edit(bool keep, int move_on);  // move_on: +1 Enter (a form's next field), 0 Tab (G41) or neither

@@ -165,6 +165,23 @@ PadGlyph pad_button_of(std::string_view keys, bool& dropped) noexcept {
   return PadGlyph::none;
 }
 
+// The keyboard's own, of a line written for both: where Esc closes the menu (D557) it says so, and going a level up, a
+// pad's B, is Backspace's, at the end, where a line too long for the footer loses it first.
+std::string keyboard_hints(std::string hints, bool steps_back) {
+  const std::size_t at = hints.rfind("Esc  ");
+  if (at == std::string::npos) {
+    return hints;
+  }
+  const std::size_t from = at + 5;
+  const std::size_t end = std::min(hints.find("    ", from), hints.size());
+  const std::string was = hints.substr(from, end - from);
+  hints.replace(from, end - from, "Close menu");
+  if (steps_back) {
+    hints += "    Backspace  " + (was == "Close" ? std::string("Back") : was);
+  }
+  return hints;
+}
+
 // A hints line's parts; an entry with no two spaces in it is words alone ("Not available now"). For a pad, the hints it
 // has no button for are left out.
 std::vector<HintPart> hint_parts(std::string_view hints, bool pad) {
@@ -5877,6 +5894,22 @@ void PageView::settle_expected() {
 }
 
 Action PageView::input(const Input& in) {
+  if (in.key == Key::leave) {
+    if (in.repeat) {
+      return {};
+    }
+    if (editing() && !capture_open() && !place_.open && !sheet_open_) {
+      return edit(EditInput{EditKey::leave});
+    }
+    if (takes_escape()) {
+      Input back = in;
+      back.key = Key::back;
+      return input(back);
+    }
+    Action action;
+    action.kind = Action::Kind::close;  // from wherever the focus is; the close routine puts the rest away
+    return action;
+  }
   follow_edits();
   pad_mode_ = in.pad;             // the key hints follow the last device used (§3.8, D242)
   focus_shown_ = true;            // a key or the pad: the ring shows where they act (G42)
@@ -6362,6 +6395,7 @@ void PageView::start_editor_edit(EditKind kind, std::string id, std::string_view
   edit_.editor_field = std::move(field);
   edit_.item = item;
   edit_.prose = prose;
+  edit_.was = edit_.field.text();
 }
 
 Action PageView::editor_command(EditorAt& at, EditorPart part, const std::string& sender) {
@@ -6757,6 +6791,7 @@ void PageView::start_edit(EditKind kind, std::string id, std::string_view text, 
   edit_.offset = 0;
   edit_.block = block;
   edit_.page = current().id;
+  edit_.was = masked ? std::string() : edit_.field.text();
   edit_.row_key = std::move(row_key);
   refusals_.erase(edit_.id);  // a new try: the last refusal's line goes
 }
@@ -7021,9 +7056,30 @@ Action PageView::open_hit(const SearchHit& hit) {
   return {};
 }
 
+bool PageView::takes_escape() const {
+  if (place_.open || sheet_open_ || capture_open() || quick_open_) {
+    return true;
+  }
+  if (!editing()) {
+    return false;
+  }
+  // What was searched for is shown over the page, or keeps its rows back: the first Esc empties it, as anywhere.
+  return edit_.kind == EditKind::search || edit_.kind == EditKind::filter_search ? !edit_.field.text().empty()
+                                                                                 : edit_.field.text() != edit_.was;
+}
+
 Action PageView::edit(const EditInput& in) {
   if (!editing()) {
     return {};
+  }
+  if (in.key == EditKey::leave) {
+    const bool stays = takes_escape();
+    Action out = edit(EditInput{EditKey::escape});
+    if (!stays) {
+      out = Action{};
+      out.kind = Action::Kind::close;
+    }
+    return out;
   }
   using Move = TextField::Move;
   TextField& f = edit_.field;
@@ -7126,6 +7182,7 @@ Action PageView::edit(const EditInput& in) {
         return {};  // the window has the keys until it closes
       }
       return finish_edit(true, 0);
+    case EditKey::leave: return {};  // above
     case EditKey::escape:
       if (edit_.kind == EditKind::search) {
         search_query_.clear();
@@ -13993,6 +14050,9 @@ void PageView::layout(const Viewport& viewport, const Fonts& fonts, DisplayList&
       const Setting* st = q.key ? setting(*q.key) : nullptr;
       hints = st != nullptr && st->type == SettingType::choice ? "↑ ↓  Choose    ← →  Change    Esc  Close"
                                                                : "↑ ↓  Choose    Enter  Flip    Esc  Close";
+    }
+    if (!pad_mode_ && !takes_escape()) {
+      hints = keyboard_hints(std::move(hints), !editing() && scope_ != Scope::rail);
     }
     footer_ = !hints_shown_ ? std::string() : pad_mode_ ? pad_words(hints) : hints;
     if (hints_shown_) {

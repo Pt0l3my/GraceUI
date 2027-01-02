@@ -2553,7 +2553,7 @@ bool edit_key(std::uint32_t vk, bool shift, bool ctrl) noexcept {
     case VK_BACK: key = EditKey::backspace; break;
     case VK_DELETE: key = EditKey::erase; break;
     case VK_RETURN: key = EditKey::enter; break;
-    case VK_ESCAPE: key = EditKey::escape; break;
+    case VK_ESCAPE: key = EditKey::leave; break;  // the keyboard's: a pad's B leaves the field and no more (D557)
     case VK_TAB: key = EditKey::tab; break;
     case 'A':
       if (!ctrl) {
@@ -2663,7 +2663,8 @@ bool key_down(std::uint32_t vk, grace::input::Key code, bool shift, bool ctrl, b
       key = Key::activate;
       g_pressed_space = !ctrl;  // its character is the press's own, never typed (D270)
       break;
-    case VK_ESCAPE: key = Key::back; break;
+    case VK_ESCAPE: key = Key::leave; break;  // the menu closes at once (D557)
+    case VK_BACK: key = Key::back; break;      // a level up: what lies open, the page, the rail
     case 'Q': key = Key::previous_tab; break;
     case 'E': key = Key::next_tab; break;
     case VK_PRIOR: key = Key::previous_page; break;

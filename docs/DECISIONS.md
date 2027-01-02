@@ -1629,6 +1629,13 @@ its own once the trial has answered. Writing to the game, (e), is ruled out.
 *Later, 2027-01-01 (GraceUI 0.2.204):* built: the outline and the screen that stands aside as D551, the trial as D552, with
 its switch "Listen to the depth picture" on GraceUI › Compatibility. What the trial finds goes here.
 
+*Later, 2027-01-02:* the owner ran the trial with prealpha.27 for 267 seconds, 16,039 frames. The game has **one** depth
+picture of the display's own size (`R32G8X24`, which a shader may read). It is changed some 220 times a frame, the game
+copies out of it once in every frame, and 16,022 of the frames left it in the same state, `write`. No view was made
+meanwhile, listening cost 0.097 ms a frame, and 126 changes in the whole run went unheard. Pictures of half and a quarter of
+the size and the shadows' were told apart by their sizes. So the picture can be found and its state known;
+whether it still holds the scene at the end of a frame is what listening can't tell. The question that follows is G60.
+
 **Question.** The owner, on prealpha.25 (by EldenNet's K1495 and K1496): "the floating NPC menu gets rendered over
 everything in sight, this menu needs to be given a place in the 3D world so object can exist in front of it", and "The
 floating NPC menu should not render over everything, it should have a place in 3D world and thing can exist around it."
@@ -1698,3 +1705,56 @@ published list, in `hooks.cpp` and in invariant 16; a pipeline of GraceUI's own;
 two known distances, in each place.
 
 **Follows from.** D102, D457, D519; EldenNet's O65 (a hook after its spike and the owner's approval).
+
+## G60
+
+**May GraceUI read the game's depth picture at the end of each frame, so that anything may stand before a screen in the
+world?** · *Open: put to the owner 2027-01-02*
+
+**Question.** The owner, on prealpha.27: "yes it works, the floating manu is always behind my character, but I would like if
+that translucent area wasn't there around my character", and "can you make the translucent area around player character
+(when in behind floating menu) removed or at least as small as possible?" An outline of rods can be made narrow (D559) and
+never exact, and it is the player's alone: walls, posts and other people still can't cover the screen. The game's depth
+picture would give all of it, to the pixel. G59's trial found that picture and its state; it only listened. Reading it is a
+step further than the owner allowed then: "okay let's not write into the game".
+
+**What reading means.** GraceUI draws its menu today with a list of commands of its own, given to the graphics card as the
+game hands its finished frame over (Present). In that same list it would switch the depth picture from being written to
+being read, look at it while it draws the floating menu, and switch it back. Nothing in the game's picture changes, no
+command of GraceUI's stands among the game's, and no game memory or code is touched. But it does handle a thing of the
+game's: for that moment the picture is GraceUI's.
+
+**Options.**
+
+- **(a) Read at Present, by steps.** First a trial for one package, off until the player turns it on: it reads a few points of
+  the picture at places whose distance EldenNet knows, the player's own head and chest and the person spoken to, writes in
+  the log whether they agree, and draws nothing with it. If they do, the floating menu is cut by the depth picture in the
+  package after, with the outline as what it falls back on.
+- **(b) A copy in the middle of the frame**, as ReShade does it on Direct3D 12: a command of GraceUI's among the game's own, at
+  the moment the game has finished with the picture. It works even where (a) finds the picture emptied or used for
+  something else by then. It is the graver step: a fault there is a fault in the game's own drawing.
+- **(c) No.** The outline stays, as narrow as it can be made.
+
+**Recommendation.** (a). It is the smallest step that can give what the owner asks for; (b) only if (a)'s trial says that the
+picture is gone by the end of the frame, and then as a question of its own.
+
+**What can go wrong.**
+
+- **A crash of the game**, if GraceUI were wrong about the picture's state: that is the gravest. So it reads only while
+  listening has shown every frame to end alike, only while a floating menu is in sight, never in the frame in which the game
+  makes its pictures anew, and it turns itself off for the session at the first thing that doesn't fit. The trial ended
+  in another state in 17 of 16,039 frames; in such a frame nothing is read.
+- **The wrong picture**, or an emptied one: it is believed only where it agrees with what EldenNet tells. Otherwise the
+  outline is used, never a wrong hole.
+- **Other mods.** Beside ERSS or ReShade it stays off until tried there (D457).
+- **An upscaler** draws the game smaller and its depth with it: coarser edges, by two or three pixels.
+- What writes no depth never covers the screen: fog, sparks, the soft ends of hair.
+
+**What it costs.** The listening, 0.1 ms a frame as measured, and only while it is switched on; some hundredths of a
+millisecond of the graphics card's while a floating menu is in sight. No copy and no video memory of its own.
+
+**What each answer changes.** (a) no new function in the published list: `ResourceBarrier` and `CreateDepthStencilView` are
+in it since D552, but would be listened to in play and not for a test alone; a second way in `front.cpp`'s drawing; the near
+and far distance of the game's camera in each place, or two known distances. (b) the same, and a command in the game's lists.
+
+**Follows from.** G59, D102, D551, D552, D559.

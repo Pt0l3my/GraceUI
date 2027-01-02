@@ -150,6 +150,7 @@ struct Own {
   std::vector<Held> held;  // the holders whose end has not come yet, the newest last
   Pad pad;
   Look look;
+  bool turning = false;  // the player turned the camera at the last look: no pointer on any list (D558)
   std::vector<grace::input::Key> hotkeys_down;  // the mods' hotkeys pressed while a list held the keyboard
 };
 
@@ -480,7 +481,9 @@ bool still_there(Shown& shown, std::uint32_t index) {
   const Held at{0, index, shown.panel, shown.consumer, 0, false};
   float x = 0;
   float y = 0;
-  const bool on = on_panel(at, shown.rest_x, shown.rest_y, x, y);
+  // While the player turns the camera the pointer is hidden, and what comes by under it is nobody's choice; as the button
+  // comes up it counts again, from where it is (D558).
+  const bool on = !input::capture().looking() && on_panel(at, shown.rest_x, shown.rest_y, x, y);
   const grace::view::ListView::Under was = shown.view.under();
   shown.view.pointer_rests(on, x, y);
   return shown.view.under() != was;
@@ -674,8 +677,10 @@ void serve_all() {
   look.plain = menu::bake_plain();
   look.clear = menu::clear_theme();
   look.atlas = atlas::generation();
-  const bool changed = !(look == o.look);
+  const bool turning = input::capture().looking();  // the pointer goes, or comes back (still_there)
+  const bool changed = !(look == o.look) || turning != o.turning;
   o.look = look;
+  o.turning = turning;
   std::uint32_t pointed_at = 0;
   const grace::input::Holder now = input::capture().holder();
   const std::uint64_t pointed = beside(now, pointed_at);

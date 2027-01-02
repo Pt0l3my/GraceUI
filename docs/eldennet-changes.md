@@ -4222,3 +4222,16 @@ of a version.
 - `hold_back_player` works as for an answer, for each of the two choices and for back, which are refused without it. The moves
   need no holding back and no panel of yours; only the player's hands must be off the keys.
 
+## 243. From the owner's round with prealpha.27 (2027-01-02, D557 to D559; 0.2.206)
+
+- **The outline** (D559). GraceUI's own fade past each rod is gone; what shows round the player's figure from now on is what
+  the rods are wider than the body. Engine Support has made them narrower for it, fifteen in the place of thirteen, with the
+  head apart from the neck (ESG54).
+- **The right button** (D558). Nothing for you to do: held as the floating menu closes, it stays hidden from the game until
+  it comes up, and while it turns the camera no row is lit or pressed. graceui.log says "the input was let go with a mouse
+  button held" and how many mice are read: a line worth looking for in the next round's log.
+- **Esc** (D557). It closes the menu at once, from any page of yours too, and Backspace goes a level up. Where your help or a
+  page of yours says "Esc" for going back, say Backspace. Your own windows and lists keep Esc as they have it.
+- **G60** is open: whether GraceUI may read the game's depth picture. If the owner says yes, each place will need the near
+  and the far distance of the game's camera.
+
