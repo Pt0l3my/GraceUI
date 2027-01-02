@@ -1674,6 +1674,39 @@ TEST_CASE("a list on a panel: kept as given, no list of the mod's beside it, wha
   CHECK(api->submit(me, panel, &empty) == GRACEUI_OK);
 }
 
+TEST_CASE("what stands before a screen goes with its place, copied (ABI 1.32, D551)") {
+  graceui_mock_reset();
+  const GraceUiApi1* api = graceui_mock_api();
+  const GraceUiConsumer me = connect("a-mod").answer.consumer;
+  const std::uint64_t panel = make_panel(me);
+  CHECK(api->has_cap(GRACEUI_CAP_WORLD_FRONT, std::strlen(GRACEUI_CAP_WORLD_FRONT)) == 1);
+  GraceUiCapsule rods[2] = {{{0, 1, 0}, {0, 1.5f, 0}, 0.25f}, {{0, 1.6f, 0}, {0, 1.7f, 0}, 0.16f}};
+  GraceUiPlace place = somewhere(1);
+  place.front = rods;
+  place.front_count = 2;
+  place.front_size = sizeof rods[0];
+  REQUIRE(api->set_panel_place(me, panel, &place) == GRACEUI_OK);
+  rods[1].radius = 9;  // the mod's own again after the call
+  GraceUiPlace kept{};
+  REQUIRE(graceui_mock_panel_place(panel, &kept) == 1);
+  REQUIRE(kept.front_count == 2);
+  CHECK(kept.front[1].radius == doctest::Approx(0.16f));
+  CHECK(kept.front[1].b[1] == doctest::Approx(1.7f));
+  CHECK(api->set_panel_place(me, panel, &place) == GRACEUI_REFUSED);  // a rod 9 m thick
+  rods[1].radius = 0.16f;
+  place.front_count = GRACEUI_FRONT_MAX + 1;
+  CHECK(api->set_panel_place(me, panel, &place) == GRACEUI_REFUSED);
+  place.front_count = 2;
+  place.front = nullptr;
+  CHECK(api->set_panel_place(me, panel, &place) == GRACEUI_REFUSED);
+  // A place of the size before has none, whatever lies after it.
+  place.size = static_cast<std::uint32_t>(offsetof(GraceUiPlace, front));
+  REQUIRE(api->set_panel_place(me, panel, &place) == GRACEUI_OK);
+  REQUIRE(graceui_mock_panel_place(panel, &kept) == 1);
+  CHECK(kept.front_count == 0);
+  CHECK(kept.front == nullptr);
+}
+
 TEST_CASE("the list the mouse reaches while another panel holds input (ABI 1.31, D549)") {
   graceui_mock_reset();
   const GraceUiApi1* api = graceui_mock_api();

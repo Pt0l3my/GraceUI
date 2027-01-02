@@ -49,7 +49,7 @@ extern "C" {
 
 /* The ABI major this header describes, and its minor: the number of the newest appends (0: the first table). */
 #define GRACEUI_ABI_MAJOR 1u
-#define GRACEUI_ABI1_MINOR 31u /* 1: a holder's events and set_caret (GraceUI 0.2.1, D176); 2: the display and scaled
+#define GRACEUI_ABI1_MINOR 32u /* 1: a holder's events and set_caret (GraceUI 0.2.1, D176); 2: the display and scaled
                                  faces (GraceUI 0.2.2, D180); 3: pad chords (GraceUI 0.2.14, D204); 4: a hotkey's
                                  binding as the player set it (GraceUI 0.2.16, D210); 5: a wait handle for the mod's
                                  events (GraceUI 0.2.17, D212); 6: an uploaded file with its command (GraceUI 0.2.26,
@@ -77,7 +77,8 @@ extern "C" {
                                  player, by a mod they allow it (GraceUI 0.2.198, G56); 30: a standing panel of a
                                  fixed size in the world, the camera turned while a panel holds the mouse, a list's
                                  button, and a fourth tap (GraceUI 0.2.201, D539 to D542); 31: a face in smaller sizes
-                                 too, and goods in sorts (GraceUI 0.2.203, D547, D548) */
+                                 too, and goods in sorts (GraceUI 0.2.203, D547, D548); 32: what stands before a
+                                 screen in the world (GraceUI 0.2.204, D551) */
 
 /*
  * GraceUI's own version (GRACEUI_VERSION_PACK). Needs no start: callable from any thread, at any time after the DLL is
@@ -245,6 +246,7 @@ typedef uint32_t GraceUiStatus;
 #define GRACEUI_CAP_LIST_APART "list-apart" /* a grid's row with "apart", which begins a sort: since 0.2.203, ABI 1.31
                                                (D547) */
 #define GRACEUI_CAP_POINTER_LIST "pointer-list" /* set_pointer_list: since 0.2.203, ABI 1.31 (D549) */
+#define GRACEUI_CAP_WORLD_FRONT "world-front" /* GraceUiPlace.front: since 0.2.204, ABI 1.32 (D551) */
 #define GRACEUI_CAP_FACE_SIZES "face-sizes" /* GRACEUI_FACE_SMALLER and GRACEUI_FACE_SMALLER_OF: since 0.2.203, ABI 1.31
                                                (D548) */
 
@@ -556,8 +558,8 @@ typedef struct GraceUiPresentHook {
  *    other has been clearly better for a second;
  *  - it fades out as the camera comes to see it edge-on, from behind or from high above (from 65 to 80 degrees off its
  *    face), and shows nothing while the person is behind the camera;
- *  - it is drawn beneath every panel on the display, the farther one first. Nothing in the world covers it: GraceUI
- *    knows how far away the screen is, not how far away what is in the picture is;
+ *  - it is drawn beneath every panel on the display, the farther one first. Nothing in the world covers it but what
+ *    `front` names: GraceUI knows how far away the screen is, not how far away what is in the picture is;
  *  - it glides: the picture on the display shows the game as it stood a little before, and there may be more pictures
  *    than the game has frames, so the screen is drawn as it stood one of the game's frames ago, between the last places
  *    given (D522). A place for each of the game's frames, given as soon as it is read, is what makes it smooth;
@@ -567,6 +569,15 @@ typedef struct GraceUiPresentHook {
  * stands (at -1, -1 where it points past the screen's plane); request_input answers not now (GRACEUI_NOT_NOW_NOT_READY)
  * while the screen can't be seen, off the display among the reasons, and a holder whose screen has not been seen for 2 s
  * ends with GRACEUI_CLOSED_NO_RENDER. */
+/* A part of a figure that stands before a screen in the world (ABI 1.32, D551; G59): a rod with round ends, in the game's
+ * units as the place's own numbers. */
+typedef struct GraceUiCapsule {
+  float a[3];
+  float b[3];
+  float radius; /* 0.01 to 2; with the clothes, not the bones alone */
+} GraceUiCapsule;
+#define GRACEUI_FRONT_MAX 16u /* of them in one place */
+
 typedef struct GraceUiPlace {
   uint32_t size;            /* sizeof(GraceUiPlace) */
   uint32_t flags;           /* 0 */
@@ -587,6 +598,15 @@ typedef struct GraceUiPlace {
                                camera moves; 0.25 to 4, its size in the world is, 1 being GraceUI's own for it: 3.4 mm
                                for one of the panel's pixels at 1080 lines. Read from every place given. A GraceUI
                                without has_cap("world-object") passes it over */
+  /* ABI 1.32 (D551): what is seen before the screen, such as the player's own character: GraceUI draws over the game's
+   * picture and can't know it. Where a rod is nearer to the camera than the screen is, its outline is left free of the
+   * screen, with a soft edge of 3 cm; behind the screen it does nothing. And the screen takes the side of the person
+   * where the figure covers less of it. They glide as the camera does, each with the one of the same number in the place
+   * before, so keep their order; with another count than before, the newest are taken at once. Copied before the call
+   * returns. Read from a mod built with minor 32; a GraceUI without has_cap("world-front") passes them over. */
+  const GraceUiCapsule* front; /* null with a count of 0: nothing */
+  uint32_t front_count;        /* at most GRACEUI_FRONT_MAX */
+  uint32_t front_size;         /* sizeof(GraceUiCapsule) */
 } GraceUiPlace;
 
 /* ---- A list that GraceUI draws on a mod's panel (ABI 1.27, D520; G54): a title, tabs and rows, in the menu's look and

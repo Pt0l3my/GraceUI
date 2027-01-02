@@ -362,7 +362,7 @@ bool has_cap(std::string_view name) noexcept {
          name == GRACEUI_CAP_LIST_PICTURES || name == GRACEUI_CAP_LIST_TAPS ||
          name == GRACEUI_CAP_WORLD_OBJECT || name == GRACEUI_CAP_INPUT_LOOK || name == GRACEUI_CAP_LIST_PRESS ||
          name == GRACEUI_CAP_TAP_TALK || name == GRACEUI_CAP_LIST_APART || name == GRACEUI_CAP_FACE_SIZES ||
-         name == GRACEUI_CAP_POINTER_LIST || name == GRACEUI_CAP_GLYPH_PAIRS;
+         name == GRACEUI_CAP_POINTER_LIST || name == GRACEUI_CAP_WORLD_FRONT || name == GRACEUI_CAP_GLYPH_PAIRS;
 }
 
 grace::abi::ConnectResult connect(const grace::abi::ConnectRequest& request) noexcept {

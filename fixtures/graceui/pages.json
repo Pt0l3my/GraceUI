@@ -380,6 +380,19 @@
               "topic": "graceui.compatibility"
             }
           ]
+        },
+        {
+          "id": "trials",
+          "title": "For a test",
+          "description": "Switches a mod's author may ask you to turn on for a test. Leave them off otherwise.",
+          "blocks": [
+            {
+              "kind": "settings",
+              "keys": [
+                "ui.trial.depth"
+              ]
+            }
+          ]
         }
       ]
     },

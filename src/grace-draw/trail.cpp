@@ -41,6 +41,11 @@ WorldPlace between(const WorldPlace& a, const WorldPlace& b, float t) noexcept {
   if (a.object_size > 0 && b.object_size > 0) {
     p.object_size = mix(a.object_size, b.object_size, t);  // from or to a size kept on the display, at once
   }
+  for (std::uint32_t i = 0; a.front.count == b.front.count && i < b.front.count; ++i) {  // another figure: the newest, at once
+    p.front.at[i].a = mix(a.front.at[i].a, b.front.at[i].a, t);
+    p.front.at[i].b = mix(a.front.at[i].b, b.front.at[i].b, t);
+    p.front.at[i].radius = mix(a.front.at[i].radius, b.front.at[i].radius, t);
+  }
   return p;
 }
 

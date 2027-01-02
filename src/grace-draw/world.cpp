@@ -7,6 +7,9 @@
 #include <cmath>
 #include <cstddef>
 
+#include "grace/draw/front.h"
+#include "vec3.h"
+
 namespace grace::draw {
 namespace {
 
@@ -18,15 +21,6 @@ constexpr float kSlideAll = 0.45f;
 constexpr float kFarthest = 1.0e6f;  // a place's numbers at most
 constexpr float kBeyondMost = 2;     // a soft edge past the panel's own, in its pixels
 constexpr float kLines = 1080;       // the display that kWorldPixel is for: the panel's own pixels go by its lines
-
-Vec3 operator+(const Vec3& a, const Vec3& b) noexcept { return {a.x + b.x, a.y + b.y, a.z + b.z}; }
-Vec3 operator-(const Vec3& a, const Vec3& b) noexcept { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
-Vec3 operator*(const Vec3& a, float s) noexcept { return {a.x * s, a.y * s, a.z * s}; }
-float dot(const Vec3& a, const Vec3& b) noexcept { return a.x * b.x + a.y * b.y + a.z * b.z; }
-Vec3 cross(const Vec3& a, const Vec3& b) noexcept {
-  return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x};
-}
-float length(const Vec3& a) noexcept { return std::sqrt(dot(a, a)); }
 
 bool sane(const Vec3& a) noexcept {
   return std::isfinite(a.x) && std::isfinite(a.y) && std::isfinite(a.z) && std::fabs(a.x) < kFarthest &&
@@ -193,7 +187,11 @@ bool valid_place(const WorldPlace& p) noexcept {
          is_unit(p.world_up) && std::fabs(dot(p.right, p.up)) < 0.02f && std::fabs(dot(p.right, p.forward)) < 0.02f &&
          std::fabs(dot(p.up, p.forward)) < 0.02f && p.fov_y > 0.05f && p.fov_y < 3.0f && p.height > 0.05f &&
          p.height < 100 && p.radius >= 0 && p.radius < 100 && (p.aspect == 0 || (p.aspect > 0.2f && p.aspect < 10)) &&
-         (p.object_size == 0 || (p.object_size >= kWorldSizeLeast && p.object_size <= kWorldSizeMost));  // not a number is never within
+         (p.object_size == 0 || (p.object_size >= kWorldSizeLeast && p.object_size <= kWorldSizeMost)) &&  // not a number is never within
+         p.front.count <= kFrontMost &&
+         std::all_of(p.front.at.begin(), p.front.at.begin() + static_cast<std::ptrdiff_t>(p.front.count), [](const Capsule& c) {
+           return sane(c.a) && sane(c.b) && c.radius >= 0.01f && c.radius <= 2;
+         });
 }
 
 WorldScreen stand(const WorldPlace& place, float width, float height, float display_width, float display_height,
@@ -231,14 +229,34 @@ WorldScreen stand(const WorldPlace& place, float width, float height, float disp
   const Vec3 to_faces = level(place.faces - place.beside, place.world_up,
                               level(place.camera - place.beside, place.world_up, place.right));
   const Stance sides[2] = {stance(place, to_faces, 1, wide, high), stance(place, to_faces, -1, wide, high)};
+  // Its right, as whoever stands before it and looks at it has it. The camera's own three say which way round this
+  // world's axes go.
+  const float hand = dot(cross(place.up, place.forward), place.right) < 0 ? -1.0f : 1.0f;
+  const auto set = [&](WorldScreen& on, const Stance& at) {
+    const Vec3 to_right = cross(place.world_up, at.face) * -hand;
+    on.across = to_right * metres;
+    on.down = place.world_up * -metres;
+    on.corner = at.middle - to_right * (wide / 2) + place.world_up * (tall / 2);
+  };
   // How well the camera sees each side: the angle, and much worse when its middle lies off the picture.
   float worth[2];
+  bool gone_off[2];
   for (int k = 0; k < 2; ++k) {
     const Vec3 d = sides[k].middle - place.camera;
     const float depth = dot(d, place.forward);
     const bool off = depth < kNearest || std::fabs(dot(d, place.right)) * screen.lens > depth * display_width / 2 ||
                      std::fabs(dot(d, place.up)) * screen.lens > depth * display_height / 2;
     worth[k] = sides[k].angle + (off ? 1.0f : 0.0f);
+    gone_off[k] = off;
+  }
+  // And worse where the figure before it takes more of it (D551); but a side past the picture's edge is no way out of that.
+  if (place.front.count != 0 && !gone_off[0] && !gone_off[1]) {
+    for (int k = 0; k < 2; ++k) {
+      WorldScreen there = screen;
+      there.visible = true;
+      set(there, sides[k]);
+      worth[k] += kWorldTaken * taken(there);
+    }
   }
   if (state.side == 0) {
     state.side = worth[1] < worth[0] ? -1 : 1;
@@ -263,9 +281,6 @@ WorldScreen stand(const WorldPlace& place, float width, float height, float disp
     state.shown = std::min(1.0f, state.shown + step);
   }
   Stance now = sides[state.side > 0 ? 0 : 1];
-  // Its right, as whoever stands before it and looks at it has it. The camera's own three say which way round this
-  // world's axes go.
-  const float hand = dot(cross(place.up, place.forward), place.right) < 0 ? -1.0f : 1.0f;
   Vec3 across = cross(place.world_up, now.face) * -hand;
   // The screen turned towards the character has one end nearer to the camera than the person is: smaller still, until it
   // is within its most as it is seen. Each step takes what is too much; few are ever needed.

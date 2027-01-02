@@ -1614,6 +1614,9 @@ writes what it finds in GraceUI's log: no copy, no command of GraceUI's in the g
 until the player turns it on, for a test. The real thing, which would put a copy into the game's drawing, is a question of
 its own once the trial has answered. Writing to the game, (e), is ruled out.
 
+*Later, 2027-01-01 (GraceUI 0.2.204):* built: the outline and the screen that stands aside as D551, the trial as D552, with
+its switch "Listen to the depth picture" on GraceUI › Compatibility. What the trial finds goes here.
+
 **Question.** The owner, on prealpha.25 (by EldenNet's K1495 and K1496): "the floating NPC menu gets rendered over
 everything in sight, this menu needs to be given a place in the 3D world so object can exist in front of it", and "The
 floating NPC menu should not render over everything, it should have a place in 3D world and thing can exist around it."

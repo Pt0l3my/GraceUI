@@ -37,6 +37,7 @@
 #include "draw_capture.h"
 #include "folder.h"
 #include "frame_times.h"
+#include "hooks_depth.h"
 #include "hooks_dxgi.h"
 #include "hooks_input.h"
 #include "hooks_lead.h"
@@ -70,17 +71,22 @@ enum class HookName : int {
   create_swap_chain = 8,           // these two beside a mod that stands in D3D12CreateDevice alone (G50, D457)
   create_swap_chain_for_hwnd = 9,
   set_color_space1 = 10,           // the game's word on how its picture is encoded: listened to, never changed (G51)
+  create_depth_stencil_view = 11,  // these two only while the player has the depth trial on, and listened to alone
+  resource_barrier = 12,           // (G59, D552; hooks_depth.h)
 };
 constexpr const char* kHookNames[] = {"IDXGISwapChain::Present", "IDXGISwapChain1::Present1",
                                       "IDXGISwapChain::ResizeBuffers", "IDXGISwapChain3::ResizeBuffers1",
                                       "ID3D12CommandQueue::ExecuteCommandLists", "the game's window procedure",
                                       "IDirectInputDevice8::GetDeviceState", "XInputGetState",
                                       "IDXGIFactory::CreateSwapChain", "IDXGIFactory2::CreateSwapChainForHwnd",
-                                      "IDXGISwapChain3::SetColorSpace1"};
+                                      "IDXGISwapChain3::SetColorSpace1", "ID3D12Device::CreateDepthStencilView",
+                                      "ID3D12GraphicsCommandList::ResourceBarrier"};
 
 constexpr int kRenderHooks = GRACE_HOST_RENDER_HOOKS;
 constexpr int kFactoryHooks = 2 * GRACE_HOST_FACTORY_HOOKS;  // DXGI's own two, then a mod's before them (D459)
-constexpr int kMaxHooks = kRenderHooks + hooks_input::kDirectInputTargets + hooks_input::kXInputDlls + kFactoryHooks;
+constexpr int kDepthHooks = GRACE_HOST_DEPTH_HOOKS;
+constexpr int kMaxHooks =
+    kRenderHooks + hooks_input::kDirectInputTargets + hooks_input::kXInputDlls + kFactoryHooks + kDepthHooks;
 
 struct Hook {
   HookName name;
@@ -764,6 +770,7 @@ bool guarded_before_present(IDXGISwapChain* chain, UINT flags, FrameParts& parts
     const bool bound = before_present(chain);
     if (bound) {
       parts = take_parts();
+      hooks_depth::frame(draw::own_device());  // the depth trial's (D552): a look at two flags while it is off
     }
     return bound;
   } catch (const ImGuiAssertion& failed) {
@@ -898,6 +905,7 @@ void STDMETHODCALLTYPE execute_command_lists_detour(ID3D12CommandQueue* queue, U
         }
       }
     }
+    hooks_depth::submitted(count, lists);
   }
   g_execute_command_lists(queue, count, lists);
 }
@@ -1361,6 +1369,58 @@ void move_filter() noexcept {
   }
 }
 
+// ---- The depth trial's two hooks (G59, D552; hooks_depth.h): made the first time the player has it on and a frame is
+// shown, by the same one loop, and then there for good like the rest; null, or why there are none.
+constinit bool g_depth_hooked = false;
+
+const char* hook_depth(ID3D12Device* device) noexcept {
+  if (beside_mod()) {
+    return "another mod stands between the game and Direct3D";  // its objects are not the ones to listen to (D457)
+  }
+  if (g_depth_hooked) {
+    return nullptr;
+  }
+  grace_host_fn targets[GRACE_HOST_DEPTH_HOOKS] = {};
+  if (grace_host_read_depth_targets(device, targets) == 0) {
+    return "Direct3D made no command list to read its functions from";
+  }
+  const grace_host_fn view = targets[GRACE_HOST_HOOK_CREATE_DEPTH_STENCIL_VIEW];
+  const grace_host_fn barrier = targets[GRACE_HOST_HOOK_RESOURCE_BARRIER];
+  // SAFETY: as in install(): each detour has its target's exact signature, and the targets are the runtime's.
+  const Hook table[kDepthHooks] = {{HookName::create_depth_stencil_view, reinterpret_cast<void*>(view),
+                                    reinterpret_cast<void*>(&hooks_depth::create_depth_stencil_view_detour),
+                                    reinterpret_cast<void**>(&hooks_depth::create_depth_stencil_view), nullptr},
+                                   {HookName::resource_barrier, reinterpret_cast<void*>(barrier),
+                                    reinterpret_cast<void*>(&hooks_depth::resource_barrier_detour),
+                                    reinterpret_cast<void**>(&hooks_depth::resource_barrier), nullptr}};
+  for (const Hook& hook : table) {
+    hooks_input::pin_module_of(hook.target);
+    lead::tell(name_of(hook.name), lead::of(hook.target));
+  }
+  const int count = g_installed_count.load(std::memory_order_acquire);
+  if (view == nullptr || barrier == nullptr || view == barrier || count + kDepthHooks > kMaxHooks + 1) {
+    return "its two functions are not functions of their own here";
+  }
+  if (const char* const why = make_hooks(table, kDepthHooks)) {
+    return why;
+  }
+  g_depth_hooked = true;
+  for (int i = 0; i < kDepthHooks; ++i) {
+    g_installed[count + i] = table[i];
+  }
+  g_installed_count.store(count + kDepthHooks, std::memory_order_release);
+  state::hooks_installed.fetch_add(kDepthHooks, std::memory_order_relaxed);
+  return nullptr;
+}
+
+void follow_depth() noexcept {
+  if (ID3D12Device* const device = hooks_depth::take_device()) {
+    hooks_depth::begin(hook_depth(device));
+    device->Release();
+  }
+  hooks_depth::serve();
+}
+
 // ---- Beside another mod in D3D12CreateDevice: GraceUI's own thread's part (G50, D457).
 
 constinit HWND g_beside_window = nullptr;       // the game's window, as the init found it
@@ -1555,7 +1615,7 @@ void tell_beside() noexcept {
       const DWORD look = input::cursor_wait_ms();
       const DWORD pad = lists::wait_ms();  // a list's sticks and held directions (D520)
       WaitForSingleObject(g_wake, std::min({look != 0 ? std::min(wait, look) : wait, pad != 0 ? pad : INFINITE, beside_wait_ms(),
-                                            frame_times::wait_ms()}));
+                                            frame_times::wait_ms(), hooks_depth::wait_ms()}));
     } else {
       Sleep(50);
     }
@@ -1566,6 +1626,7 @@ void tell_beside() noexcept {
     follow_made();  // beside another mod (D457): the rest of the hooks, once the game has made its swap chain
     tell_beside();
     frame_times::serve();
+    follow_depth();
     session::begin_notices();
     input::follow_cursor();  // first: a grant's or a close's confinement, in the order they came (G46 §3.5)
     draw::serve_bake();

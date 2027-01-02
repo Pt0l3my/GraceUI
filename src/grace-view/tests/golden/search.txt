@@ -8,9 +8,9 @@ graceui "wick":
 graceui "menu": 0:page:graceui.menu 2:ui.scale 2:hotkeys.menu 4:ui.menu.backdrop 4:ui.menu.graphs 4:ui.menu.layout 4:ui.menu.plain_text 4:ui.menu.reduce_motion 4:ui.menu.table_rows 4:ui.menu.theme 5:page:graceui.browser 5:dashboard.enabled 5:page:graceui.compatibility 5:ui.hdr 5:ui.paper_white_nits 5:page:graceui.hotkeys 5:ui.pad.virtual_mouse
 graceui "Size": 2:ui.scale 5:ui.menu.layout 5:page:graceui.menu
 graceui "keepers":
-graceui "log": 0:page:graceui.log
+graceui "log": 0:page:graceui.log 5:ui.trial.depth
 graceui "season":
-graceui " the ": 2:hotkeys.menu 2:dashboard.lan 2:ui.menu.theme 4:ui.menu.backdrop 5:page:graceui.about 5:page:graceui.browser 5:dashboard.enabled 5:page:graceui.compatibility 5:ui.hdr 5:ui.paper_white_nits 5:page:graceui.hotkeys 5:page:graceui.mods 5:ui.menu.layout 5:page:graceui.log 5:page:graceui.menu 5:ui.scale 5:ui.pad.virtual_mouse 5:ui.menu.plain_text 5:dashboard.port
+graceui " the ": 2:ui.trial.depth 2:hotkeys.menu 2:dashboard.lan 2:ui.menu.theme 4:ui.menu.backdrop 5:page:graceui.about 5:page:graceui.browser 5:dashboard.enabled 5:page:graceui.compatibility 5:ui.hdr 5:ui.paper_white_nits 5:page:graceui.hotkeys 5:page:graceui.mods 5:ui.menu.layout 5:page:graceui.log 5:page:graceui.menu 5:ui.scale 5:ui.pad.virtual_mouse 5:ui.menu.plain_text 5:dashboard.port
 graceui "glimmer":
 graceui "zzz":
 graceui "KÉY": 0:page:graceui.hotkeys 4:hotkeys.menu

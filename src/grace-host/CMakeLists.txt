@@ -19,6 +19,7 @@ add_library(grace_host STATIC
   folder.cpp
   frame_times.cpp
   hooks.cpp
+  hooks_depth.cpp
   hooks_input.cpp
   hooks_dxgi.cpp
   hooks_lead.cpp
