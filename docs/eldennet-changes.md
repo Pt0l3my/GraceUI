@@ -4157,3 +4157,20 @@ with `GRACEUI_INPUT_EVENTS` and `GRACEUI_INPUT_LOOK`:
   When it closes, ask for the screen's panel with the mouse alone, again without letting go.
 - While the camera can't see the screen for 2 s the holder ends (`GRACEUI_CLOSED_NO_RENDER`), and a request is not now
   until it can.
+
+## 240. The player's figure before the floating screen, and a switch for a test (2027-01-01, D551, D552; 0.2.204, ABI 1.32)
+
+The owner's wish from prealpha.25's round (your K1495.1; my GR245, GR248). Nothing old changes by itself.
+
+- **The outline** (D551): where `has_cap("world-front")` answers 1, give `front`, `front_count` and `front_size` in each
+  place: rods from joint to joint of the player's figure, read in the same frame as the camera, always in the same order.
+  For a start, in metres: pelvis to chest 0.17, chest to neck 0.12, head 0.12, upper arm 0.065, forearm 0.055, thigh 0.09,
+  lower leg 0.07, foot 0.05. Somebody on a horse, or sitting at a grace: the same joints. Give none while the figure isn't
+  drawn.
+- A rod a little too thin looks better than one too thick. What is worn is not in it: a cloak or a shield is drawn over.
+- **The screen stands aside** by itself where the figure covers a good part of it, within a second.
+- **The switch "Listen to the depth picture"** on GraceUI › Compatibility (D552) is for one test with the owner: turn it on
+  in the game, walk about near somebody for a minute or two, among houses if there are any, then turn it off and send the
+  log. Nothing is seen of it. The lines in `graceui.log` begin with "the depth trial". It hooks two functions, which your
+  check against D102's list should know: `ID3D12Device::CreateDepthStencilView` and
+  `ID3D12GraphicsCommandList::ResourceBarrier`. Not beside ERSS or ReShade.
