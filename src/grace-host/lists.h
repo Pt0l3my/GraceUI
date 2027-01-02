@@ -73,6 +73,7 @@ struct TestView {
   float scroll = 0;
   std::uint32_t layouts = 0;  // times it was laid out
   char focused[96] = {};
+  char under[96] = {};
 };
 bool test_view(std::uint32_t index, std::uint64_t panel, TestView& out) noexcept;
 // Where row or tab `id` was last laid out, in the panel's pixels (x, y, w, h).

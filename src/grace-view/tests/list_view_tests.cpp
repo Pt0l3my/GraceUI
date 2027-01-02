@@ -637,7 +637,8 @@ TEST_CASE("goods as a grid: five across, each picture its own part of the sheet,
   CHECK(says(list, "Thing 0"));
   CHECK(says(list, "Tool"));
   CHECK(says(list, "What it is for."));
-  CHECK(view.height() > high);  // the keys' words
+  CHECK(says(list, "Choose"));
+  CHECK(view.height() == high);  // the keys' words, in the room there was for them (D554)
   const float before = view.height();
   press(view, Key::down);
   list = laid_grid(view);
@@ -1512,6 +1513,113 @@ TEST_CASE("the pointer alone: what lies under it is lit and can be clicked, and 
   laid(view);
   CHECK_FALSE(view.focused().empty());
   CHECK(view.height() > unheld);
+}
+
+TEST_CASE("nothing moves as the keys go to another panel and come back (D554)") {
+  // Goods have room for the keys' words from the first, whoever holds them: the same height, and the sorts in their places.
+  ListView grid;
+  grid.set(goods(12));
+  grid.set_pictures(kSheet);
+  const auto look = [&] {
+    laid_grid(grid);
+    const Rect tab = *grid.tab_box("arms");
+    return std::array<float, 4>{grid.height(), tab.x, tab.w, grid.row_box("g7")->y};
+  };
+  const auto before = look();
+  grid.set_held(true);
+  const auto held = look();
+  CHECK(says(laid_grid(grid), "Q"));
+  grid.set_held(false);
+  grid.set_pointed(true);
+  const auto pointed = look();
+  CHECK_FALSE(says(laid_grid(grid), "Q"));  // room for it, and no word of a key that isn't its
+  CHECK_FALSE(says(laid_grid(grid), "Esc"));
+  CHECK(says(laid_grid(grid), "Thing 0"));  // what was looked at is told of still, and no longer lit
+  CHECK(grid.focused().empty());
+  CHECK(held == before);
+  CHECK(pointed == before);
+  grid.set_held(true);
+  const Rect g7 = (laid_grid(grid), *grid.row_box("g7"));
+  grid.pointer(Pointer{Pointer::Kind::move, g7.x + 10, g7.y + 10});
+  CHECK(says(laid_grid(grid), "Thing 7"));
+  grid.set_held(false);
+  CHECK(says(laid_grid(grid), "Thing 7"));  // also what the mouse was on
+  grid.set_held(true);
+  CHECK((laid_grid(grid), grid.focused()) == "g7");  // from which the keys go on
+
+  // A list of rows makes the room once, and keeps it until another list comes.
+  ListView rows;
+  rows.set(body(kWares));
+  rows.set_pointed(true);
+  const float without = (laid(rows), rows.height());
+  rows.set_held(true);
+  const float with = (laid(rows), rows.height());
+  rows.set_held(false);
+  laid(rows);
+  CHECK(with > without);
+  CHECK(rows.height() == doctest::Approx(with));
+  rows.set(body(kWares));
+  laid(rows);
+  CHECK(rows.height() == doctest::Approx(with));
+  ListBody other = body(kWares);
+  other.title = "Somebody else";
+  rows.set(other);
+  laid(rows);
+  CHECK(rows.height() == doctest::Approx(without));
+}
+
+TEST_CASE("a list that comes anew leaves the light under a pointer that rests (D554)") {
+  for (const bool held : {true, false}) {
+    CAPTURE(held);
+    ListView view;
+    view.set_pictures(kSheet);
+    view.set_held(held);
+    view.set_pointed(!held);
+    view.set(goods(12));
+    laid_grid(view);
+    const Rect g7 = *view.row_box("g7");
+    const float x = g7.x + 10;
+    const float y = g7.y + 10;
+    view.pointer(Pointer{Pointer::Kind::move, x, y});
+    CHECK(view.under().row == 7);
+    CHECK(says(laid_grid(view), "Thing 7"));
+    ListBody dearer = goods(12);
+    dearer.rows[7].value = "41";
+    view.set(dearer);
+    CHECK(view.under().row == 7);
+    CHECK(says(laid_grid(view), "Thing 7"));  // what is told of under the goods
+
+    // Goods that came before it: for a moment the light is where it went to, then where the pointer is.
+    ListBody more = dearer;
+    more.rows.insert(more.rows.begin(), more.rows.front());
+    more.rows.front().id = "new";
+    view.set(more);
+    laid_grid(view);
+    CHECK(view.under().row == 8);
+    view.pointer_rests(true, x, y);
+    CHECK(view.under().row == 7);
+    CHECK(more.rows[7].id == "g6");
+    view.pointer_rests(false, 0, 0);  // the list went from under it
+    CHECK(view.under().row >= more.rows.size());
+    view.pointer_rests(true, x, y);
+    CHECK(view.under().row == 7);
+
+    // A key leads on from it, and the pointer that lies there still says nothing until it moves.
+    press(view, Key::right);
+    view.pointer_rests(true, x, y);
+    if (!held) {
+      CHECK(view.under().row == 7);  // its keys are another panel's
+    } else {
+      CHECK(view.under().row >= more.rows.size());
+      CHECK(view.focused() == "g7");
+      view.set(goods(12));
+      laid_grid(view);
+      view.pointer_rests(true, x, y);
+      CHECK(view.under().row >= 12);
+      view.pointer(Pointer{Pointer::Kind::move, x, y});
+      CHECK(view.under().row == 7);
+    }
+  }
 }
 
 TEST_CASE("the pointer alone in a list with a button: a click looks, the button or a second click presses (D549, D541)") {

@@ -270,6 +270,8 @@ void ListView::set(ListBody body) {
   const std::string kept = focus_ < body_.rows.size() ? body_.rows[focus_].id : std::string();
   const std::string pressed = down_ < body_.rows.size() ? body_.rows[down_].id : std::string();
   const std::string pressed_tab = down_tab_ < body_.tabs.size() ? body_.tabs[down_tab_].id : std::string();
+  const std::string under = over_ < body_.rows.size() ? body_.rows[over_].id : std::string();
+  const std::string under_tab = over_tab_ < body_.tabs.size() ? body_.tabs[over_tab_].id : std::string();
   const bool first = body_.rows.empty() || body_.tab != body.tab || turned_;
   const bool said_anew = body_.text != body.text;
   const bool in_column = column_for_ == focus_;
@@ -287,13 +289,17 @@ void ListView::set(ListBody body) {
     tab_boxes_.clear();
   }
   turned_ = false;
+  had_keys_ = held_ || (had_keys_ && body_.grid == body.grid && body_.title == body.title);
   body_ = std::move(body);
   find_spots();
   const auto at = [](const auto& all, const std::string& id) {
     const auto found = std::find_if(all.begin(), all.end(), [&](const auto& one) { return one.id == id; });
     return id.empty() || found == all.end() ? npos : static_cast<std::size_t>(found - all.begin());
   };
-  over_ = over_tab_ = npos;  // the pointer's next move finds them again, among the new rows
+  // What the pointer was on stays lit, though the host asks again where the pointer lies now (pointer_rests): a price or
+  // a picture that comes must not make the light come and go under a hand that is still (D554).
+  over_ = at(body_.rows, under);
+  over_tab_ = at(body_.tabs, under_tab);
   if (at(body_.rows, looked_at_) == npos) {
     looked_at_.clear();
   }
@@ -345,7 +351,13 @@ void ListView::set_held(bool held) noexcept {
   if (held_ == held) {
     return;
   }
+  if (!held && body_.grid && over_ < body_.rows.size()) {
+    focus_ = over_;  // the one under the mouse was named and told of: it still is, and the keys go on from it
+    column_for_ = npos;
+  }
   held_ = held;
+  had_keys_ = had_keys_ || held;
+  keys_lead_ = false;
   follow_ = follow_ || held;
   forget_pointer();
 }
@@ -521,6 +533,7 @@ ListAnswer ListView::input(const Input& in) {
       focus_ = over_;
     }
     over_ = npos;
+    keys_lead_ = true;
   }
   // How many rows a page is: those that can be seen, less one to read on from.
   const auto seen = static_cast<int>(std::count_if(placed_.begin(), placed_.end(), [&](const Placed& p) {
@@ -603,11 +616,18 @@ std::size_t ListView::tab_at(float x, float y) const noexcept {
   return npos;
 }
 
+void ListView::pointer_rests(bool on, float x, float y) {
+  if (!keys_lead_) {
+    pointer(on ? Pointer{Pointer::Kind::move, x, y} : Pointer{Pointer::Kind::leave});
+  }
+}
+
 ListAnswer ListView::pointer(const Pointer& p) {
   ListAnswer out;
   if (!held_ && !pointed_) {
     return out;
   }
+  keys_lead_ = false;
   const float room = std::max(0.0f, rows_high_ - area_.h);
   switch (p.kind) {
     case Pointer::Kind::leave:
@@ -785,8 +805,8 @@ void ListView::layout(float width, float most, float scale, const Fonts& fonts, 
   c.line(pad, y, inner, Colour::rule);
   y += px(6);
 
-  // The keys' words, while it holds the input.
-  const float foot_h = foot_high(s, has_foot(), has_button());
+  // The keys' words, while it holds the input, or the room for them.
+  const float foot_h = foot_high(s, has_foot_room(), has_button());
 
   // Its rows: measured first, so that its own height is known, then drawn in their window.
   const bool icons = std::any_of(body_.rows.begin(), body_.rows.end(), [](const ListRow& r) { return r.icon.has_value(); });

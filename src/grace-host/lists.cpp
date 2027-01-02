@@ -121,7 +121,7 @@ struct Shown {
   float width = 0;
   float height = 0;
   std::uint32_t layouts = 0;
-  // Where the pointer last was, in the back buffer's pixels, on a list that has it alone (D549, D550).
+  // Where the pointer last was, in the back buffer's pixels, on a list that has it (D549, D550, D554).
   bool rests = false;
   bool own = false;  // as its own panel's, and not beside another's
   float rest_x = 0;
@@ -472,13 +472,12 @@ bool still_there(Shown& shown, std::uint32_t index) {
   if (!shown.rests) {
     return false;
   }
-  Pointer p{Pointer::Kind::move};
   const Held at{0, index, shown.panel, shown.consumer, 0, false};
-  if (!on_panel(at, shown.rest_x, shown.rest_y, p.x, p.y)) {
-    p = Pointer{Pointer::Kind::leave};
-  }
+  float x = 0;
+  float y = 0;
+  const bool on = on_panel(at, shown.rest_x, shown.rest_y, x, y);
   const grace::view::ListView::Under was = shown.view.under();
-  shown.view.pointer(p);
+  shown.view.pointer_rests(on, x, y);
   return shown.view.under() != was;
 }
 
@@ -688,11 +687,12 @@ void serve_all() {
     const bool held = walked && holder->index == i && holder->panel == shown.panel;
     if (held != shown.view.held()) {
       shown.view.set_held(held);
+      shown.rests = false;  // dark until the pointer moves again, as in comes_by
       shown.dirty = true;
     }
     const bool alone = !held && (pointed == shown.panel || own_pointed == shown.panel);
     comes_by(shown, alone && own_pointed == shown.panel);
-    shown.rests = shown.rests && alone;
+    shown.rests = shown.rests && (alone || held);
     if (alone != shown.view.pointed()) {
       shown.view.set_pointed(alone);
       shown.dirty = true;
@@ -1009,6 +1009,10 @@ bool test_view(std::uint32_t index, std::uint64_t panel, TestView& out) noexcept
   out.layouts = shown.layouts;
   const std::string_view focused = shown.view.focused();
   std::memcpy(out.focused, focused.data(), std::min(focused.size(), sizeof out.focused - 1));
+  if (const std::size_t row = shown.view.under().row; row < shown.view.body().rows.size()) {
+    const std::string& id = shown.view.body().rows[row].id;
+    std::memcpy(out.under, id.data(), std::min(id.size(), sizeof out.under - 1));
+  }
   return true;
 }
 

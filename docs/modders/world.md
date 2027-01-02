@@ -205,7 +205,10 @@ the player has to choose. Give each question's answers ids of their own, for the
   one seen from further off; its lines keep a pixel of the display. Without that the menu's own letters serve, a little
   softer. A mod that draws a standing panel itself does the same with a face about twice as large as it is seen.
 - **Without the input** it is shown with no focus and no keys at its foot: something to look at while the player walks,
-  fights or types in a field of the mod's.
+  fights or types in a field of the mod's. Nothing of it moves as the input goes and comes: a grid has room for the keys'
+  words from the first, and a list of rows keeps the room it once made for them (since 0.2.205, D554).
+- **Give it again as often as you like**: the focus, the scroll and the light under a resting pointer stay where they are,
+  by the rows' ids.
 - **With it** (`request_input` for its panel), GraceUI takes the keys (the arrows, Page Up and Down, Enter, Q and E for
   the tabs, Escape), the pad (the d-pad or the left stick, A, LB and RB, B) and the mouse with its wheel. The focus
   begins on the marked row. A list given to a panel that holds input already takes it over, and gives it back when it is

@@ -515,6 +515,7 @@ typedef struct GraceUiTestStanding {
   char focused[96];    /* the row in focus, by its id; "" without one */
   float drawn_at;      /* the display's pixels to one of the panel's, down its middle (since ABI 1.30's builds) */
   uint32_t letters;    /* which of its sizes of letters its list is in: 0 the large ones, then smaller (D544) */
+  char under[96];      /* the row under the pointer, by its id; "" without one (D554) */
 } GraceUiTestStanding;
 GRACEUI_API uint32_t GraceUI_Test_GetStanding(uint64_t panel, GraceUiTestStanding* out);
 /* Where a list's row or tab `id` was laid out: out[0..3] its x, y, width and height in the panel's pixels, out[4..5] its

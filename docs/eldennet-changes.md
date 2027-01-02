@@ -4175,7 +4175,7 @@ The owner's wish from prealpha.25's round (your K1495.1; my GR245, GR248). Nothi
   check against D102's list should know: `ID3D12Device::CreateDepthStencilView` and
   `ID3D12GraphicsCommandList::ResourceBarrier`. Not beside ERSS or ReShade.
 
-## 241. From the floating menu to the chat box with a button held (2027-01-02, D553; 0.2.205)
+## 241. From the floating menu to the chat box with a button held, and goods that stay put (2027-01-02, D553, D554; 0.2.205)
 
 Nothing for you to change; ABI 1.32 stays. An independent reading of D549 and D550 found six small faults, mended in
 GraceUI:
@@ -4191,3 +4191,10 @@ GraceUI:
 
 One thing that stays yours: while the floating menu has the mouse alone, Escape opens the game's own menu. Put the floating
 menu away then, or its panel keeps the clicks.
+
+From prealpha.26's round (your K1508), also without a change of yours:
+
+- With goods up, nothing moves any more as the chat box or another window takes the keys: the menu keeps the room of the
+  keys' words, at its foot and at the sorts' ends. So it is a little higher from the start than one without the keys was.
+- While lists and pictures keep coming, the light stays on what the pointer is on, and what is told of under the goods with
+  it. A list a second or two sheets a second no longer matter for that.

@@ -151,6 +151,9 @@ class ListView {
   // An input or the pointer (in the panel's pixels), and what it asks of the mod.
   ListAnswer input(const Input& in);
   ListAnswer pointer(const Pointer& p);
+  // Where the pointer still lies, though nobody moved it: another list may have come under it, or the list may have gone
+  // from under it (`on` false). Nothing once the keys have led on from what it was on.
+  void pointer_rests(bool on, float x, float y);
 
   // For the host and the tests.
   std::string_view focused() const noexcept;  // the row that is lit
@@ -201,6 +204,9 @@ class ListView {
   std::size_t lit() const noexcept;
   bool has_button() const noexcept { return body_.choose && !body_.press.empty(); }
   bool has_foot() const noexcept { return held_ || (pointed_ && has_button()); }
+  // Whether there is room for the keys' words, said or not: goods always have it, and a list that had the keys once goes
+  // on having it, so that nothing moves as another panel takes them and gives them back (D554).
+  bool has_foot_room() const noexcept { return has_foot() || had_keys_ || (body_.grid && body_.choose); }
   void forget_pointer() noexcept;
   // Whether the focus has only just gone to another row by itself: a second press, meant for the row that is gone, is
   // then none for this one (D546).
@@ -215,6 +221,8 @@ class ListView {
   float seen_at_ = 1.0f;
   bool held_ = false;
   bool pointed_ = false;
+  bool had_keys_ = false;  // since this list came: one of another title or layout is another
+  bool keys_lead_ = false;  // a key has gone on from what the pointer was on in a grid, and it has not moved since
   bool pad_ = false;      // the last device, for the keys' words
   std::size_t focus_ = 0;
   std::vector<Spot> spots_;      // of each row of a grid

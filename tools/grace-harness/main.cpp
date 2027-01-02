@@ -19919,10 +19919,10 @@ void run_pointer_list(const std::wstring& dll) {
   const GraceUiTestStanding without_keys = grace.standing(stall);
   check(chatting && chat_heard == "key 87" && kept == 0 && beside_chat == "row ferry" && back_to && walks_on == 1 &&
             clicked_on == "row mill" && with_keys.held == 1 && with_keys.focused[0] != '\0' &&
-            with_keys.height > unheld_high && without_keys.held == 2 && without_keys.height == unheld_high,
+            with_keys.height == unheld_high && without_keys.held == 2 && without_keys.height == unheld_high,
         "pointer list: from the mouse alone to the chat box and back",
         "the chat box hears %s, the game %d; a click beside it: %s; back: the game gets W (%d), a click: %s; given the keys "
-        "too: held %u, \"%s\" in focus, %.0f high; taken: held %u, %.0f high",
+        "too: held %u, \"%s\" in focus, still %.0f high, since it had them before (D554); taken: held %u, %.0f high",
         chat_heard.c_str(), kept, beside_chat.c_str(), walks_on, clicked_on.c_str(), with_keys.held, with_keys.focused,
         with_keys.height, without_keys.held, without_keys.height);
 
@@ -20809,7 +20809,84 @@ void run_wares(const std::wstring& dll) {
   check(pouch.there && pointed.size() == 1 && is(pointed, 0, GRACEUI_LIST_ROW, "pouch"), "wares: the mouse",
         "%.0f degrees off its face, a click on the pouch at %.0f,%.0f: the mod heard: %s",
         grace.standing(stall).angle / kDegree, pouch.x, pouch.y, stall_text(pointed).c_str());
+
+  // 4a. The pointer rests on it while the mod gives its list again and again, a price of it another each time, as one whose
+  // pictures are still coming does (D554): in no frame is it left dark. A key then leads on from it, and no list that comes
+  // brings the light back to the pointer before the mouse moves.
+  std::string cheaper(kGoods);
+  const std::size_t price = cheaper.find(R"("value":")");
+  const auto come_again = [&](int i) {
+    if (price != std::string::npos) {
+      cheaper[price + 9] = static_cast<char>('1' + i);
+    }
+    table->set_panel_list(mod.me, stall, cheaper.c_str(), cheaper.size());
+  };
+  int looks = 0;
+  int dark = 0;
+  for (int i = 0; i < 6; ++i) {
+    come_again(i);
+    until(
+        [&] {
+          ++looks;
+          dark += std::string(grace.standing(stall).under) != "pouch" ? 1 : 0;
+          return false;
+        },
+        120);
+  }
+  key(VK_RIGHT, 0x4D);
+  const std::string led_to = grace.standing(stall).focused;
+  come_again(7);
+  wait(150);
+  const GraceUiTestStanding led = grace.standing(stall);
+  PostMessageW(window, WM_MOUSEMOVE, 0, MAKELPARAM(static_cast<int>(pouch.x) + 1, static_cast<int>(pouch.y)));
+  wait(80);
+  const std::string moved_again = grace.standing(stall).under;
+  check(price != std::string::npos && looks >= 12 && dark == 0 && led_to != "pouch" && led.focused == led_to &&
+            led.under[0] == '\0' && moved_again == "pouch",
+        "wares: the light under a hand that is still",
+        "six lists came: looked %d times, %d of them dark; a key led to %s, another list: \"%s\" in focus, \"%s\" under the "
+        "pointer; the mouse moved: %s",
+        looks, dark, led_to.c_str(), led.focused, led.under, moved_again.c_str());
+
+  // 4b. The chat box takes the keys, then nobody has them: the goods, their sorts and its edges stay where they are (D554).
+  const auto same_place = [&](const GraceUiTestStanding& was, const float (&tab)[6]) {
+    const GraceUiTestStanding is_now = grace.standing(stall);
+    float at_tab[6] = {};
+    grace.get_list_box(stall, "use", at_tab);
+    return is_now.height == was.height && is_now.width == was.width && at_tab[0] == tab[0] && at_tab[1] == tab[1] &&
+           at_tab[2] == tab[2];
+  };
+  std::uint64_t box = 0;
+  mod.panel(GRACEUI_LAYER_PANEL, GRACEUI_ANCHOR_TOP_LEFT, 400, 900, 700, 150, GRACEUI_PANEL_TAKES_INPUT, box);
+  table->show_panel(mod.me, box);
+  table->set_pointer_list(mod.me, stall);
+  const GraceUiTestStanding with_keys = grace.standing(stall);
+  float sort_tab[6] = {};
+  grace.get_list_box(stall, "use", sort_tab);
+  constexpr std::uint32_t kEverything = GRACEUI_WANT_KEYBOARD | GRACEUI_WANT_MOUSE | GRACEUI_WANT_PAD;
+  const GraceUiInputAnswer to_box = mod.request(box, GRACEUI_HOLDER_PANEL, status, kEverything, GRACEUI_INPUT_EVENTS);
+  wait(200);
+  const std::uint32_t beside_box = grace.standing(stall).held;
+  const bool under_box = same_place(with_keys, sort_tab) && std::string(grace.standing(stall).focused).empty();
+  picture("wares-beside-box.bmp");
+  table->release_input(mod.me);
+  wait(200);
+  const std::uint32_t nobodys = grace.standing(stall).held;
+  const bool without = same_place(with_keys, sort_tab);
+  mod.request(stall, GRACEUI_HOLDER_PANEL, status, kEverything, GRACEUI_INPUT_EVENTS);
+  until([&] { return grace.standing(stall).held == 1; });
+  wait(100);
+  check(with_keys.held == 1 && to_box.answer == GRACEUI_INPUT_GRANTED && beside_box == 2 && under_box && nobodys == 0 &&
+            without && same_place(with_keys, sort_tab),
+        "wares: nothing moves as the keys go and come",
+        "%.0f by %.0f with the keys; beside the chat box (held %u): %s; nobody's (%u): %s", with_keys.width, with_keys.height,
+        beside_box, under_box ? "the same" : "MOVED", nobodys, without ? "the same" : "MOVED");
+  table->set_pointer_list(mod.me, 0);
+  table->hide_panel(mod.me, box);
+  poll_stall(table, mod.me);
   PostMessageW(window, WM_MOUSEMOVE, 0, MAKELPARAM(5, 1000));
+  table->set_panel_list(mod.me, stall, kGoods, sizeof kGoods - 1);
+  wait(60);
 
   // 5. Another sheet in its place, its cells elsewhere: in every frame a good has its own picture, the old or the new
   // one, never none and never another's.
