@@ -370,10 +370,36 @@ TEST_CASE("depth watch: which picture is the game's own (D560)") {
   CHECK(watch->own(1920, 1080).name == 0x4000);  // an upscaler's, drawn smaller
   frames({{0x4000, half}, {0x5000, whole}}, 60);
   CHECK(watch->own(1920, 1080).name == 0x5000);
+  CHECK(watch->own(1920, 1080, 1).name == 0x4000);  // the next one, where the first was not it
+  CHECK(watch->own(1920, 1080, 2).name == 0);
   CHECK(watch->own(2560, 1080).name == 0);  // of another shape than the display
   CHECK(watch->own(0, 0).name == 0);
   CHECK(depth_read_as(19) == 21);
   CHECK(depth_read_as(28) == 0);
+}
+
+TEST_CASE("depth watch: who handed a picture's changes in, in the last frame that has any (D560)") {
+  const auto watch = std::make_unique<DepthWatch>();
+  constexpr DepthName kPicture = 0x1000;
+  const auto hand_in = [&](DepthName list, const DepthHand& by) {
+    watch->changed(list, kPicture, kMain, {kDepthWrite, kPixelRead, 0, false});
+    watch->changed(list, kPicture, kMain, {kPixelRead, kDepthWrite, 0, false});
+    watch->submitted(std::vector<DepthName>{list}, by);
+  };
+  const DepthHand one{7, 100};
+  hand_in(1, one);
+  hand_in(2, one);
+  watch->presented();
+  CHECK(watch->own(1280, 720).by == one);
+  CHECK(watch->own(1280, 720).by_one);
+  hand_in(1, one);
+  hand_in(2, {7, 101});  // another thread
+  watch->presented();
+  CHECK_FALSE(watch->own(1280, 720).by_one);
+  hand_in(1, {8, 100});  // another queue, but one alone
+  watch->presented();
+  CHECK(watch->own(1280, 720).by_one);
+  CHECK(watch->own(1280, 720).by.queue == 8);
 }
 
 TEST_CASE("depth watch: allocates nothing, and its states have names") {

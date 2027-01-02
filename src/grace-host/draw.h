@@ -42,6 +42,13 @@ ID3D12Device* device() noexcept;
 // The device everything of GraceUI's is made with, its present queue's (D460), borrowed, or null before a frame has one.
 // The presenting thread, within its frame.
 ID3D12Device* own_device() noexcept;
+struct Shown {
+  ID3D12Device* device = nullptr;
+  ID3D12CommandQueue* queue = nullptr;  // the one the game presents on, or null until it is found
+  std::uint32_t width = 0;              // the back buffer's
+  std::uint32_t height = 0;
+};
+void shown(Shown& out) noexcept;  // the presenting thread, after render()
 
 // The bound swap chain's present queue, found as D116 says. Takes over `queue`'s reference.
 void set_queue(ID3D12CommandQueue* queue, QueueMethod method) noexcept;

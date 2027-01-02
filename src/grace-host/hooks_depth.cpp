@@ -25,6 +25,7 @@ constinit ResourceBarrierFn resource_barrier = nullptr;
 
 namespace {
 
+using grace::draw::DepthHand;
 using grace::draw::DepthLike;
 using grace::draw::DepthName;
 using grace::draw::DepthTold;
@@ -55,6 +56,12 @@ constinit std::atomic<std::uint32_t> g_threads{0};
 constinit std::atomic<std::uint32_t> g_round{0};  // which trial it is, counted from 1
 constinit thread_local std::uint32_t t_heard_in = 0;  // the last one this thread was heard in
 constinit std::atomic<ID3D12Device*> g_device{nullptr};  // with a reference, from the frame to take_device()
+constinit std::uint64_t g_missed_before = 0;               // the presenting thread's: g_missed at the last frame
+
+// The picture the depth test reads (D560): which one is wanted, as the presenting thread chose it; and it itself, with a
+// reference, taken the next time the game names it in a call of its own, where it lives.
+constinit std::atomic<DepthName> g_keep{0};
+constinit std::atomic<ID3D12Resource*> g_kept{nullptr};
 
 // GraceUI's own thread's alone.
 constinit bool g_wanted = false;
@@ -64,14 +71,15 @@ constinit std::size_t g_told = 0;  // how many times the lines were written
 
 class Hold {
  public:
-  Hold() noexcept {
+  // `heard`: what comes is a word of the game's, which is counted as missed if the lock can't be had.
+  explicit Hold(bool heard = true) noexcept {
     for (int i = 0; i < kSpins && !held_; ++i) {
       held_ = TryAcquireSRWLockExclusive(&g_lock) != 0;
       if (!held_) {
         YieldProcessor();
       }
     }
-    if (!held_) {
+    if (!held_ && heard) {
       g_missed.fetch_add(1, std::memory_order_relaxed);
     }
   }
@@ -91,6 +99,18 @@ class Hold {
 // SAFETY: interface pointers as numbers, names to compare; never turned back.
 DepthName name_of(ID3D12Resource* picture) noexcept { return reinterpret_cast<std::uintptr_t>(picture); }
 DepthName name_of(ID3D12CommandList* list) noexcept { return reinterpret_cast<std::uintptr_t>(list); }
+DepthName name_of(ID3D12CommandQueue* queue) noexcept { return reinterpret_cast<std::uintptr_t>(queue); }
+
+// The game names the picture wanted: from here on it lives until let_go, whatever the game does with it.
+void keep(ID3D12Resource* picture) noexcept {
+  picture->AddRef();
+  ID3D12Resource* none = nullptr;
+  if (g_kept.compare_exchange_strong(none, picture, std::memory_order_acq_rel)) {
+    g_keep.store(0, std::memory_order_release);
+  } else {
+    picture->Release();  // never the last one: the game names it in this very call
+  }
+}
 
 DepthLike like_of(ID3D12Resource* picture) noexcept {
   const D3D12_RESOURCE_DESC desc = picture->GetDesc();
@@ -115,6 +135,9 @@ void hear_change(ID3D12CommandList* list, const D3D12_RESOURCE_BARRIER& barrier)
   }
   // Asked of a known one too: another picture, of any kind, may have been made where it was.
   const DepthLike like = like_of(change.pResource);
+  if (name == g_keep.load(std::memory_order_acquire)) {
+    keep(change.pResource);
+  }
   if (const Hold hold; hold) {
     g_book->watch.changed(name_of(list), name, like,
                     {before, after, change.Subresource, (barrier.Flags & D3D12_RESOURCE_BARRIER_FLAG_BEGIN_ONLY) != 0});
@@ -153,28 +176,7 @@ void hear(ID3D12CommandList* list, std::span<const D3D12_RESOURCE_BARRIER> barri
 
 // ---- The lines.
 
-// A text of any length as lines of the log, broken at a space.
-void say(const char* text) noexcept {
-  constexpr const char* kFirst = "the depth trial: ";
-  constexpr const char* kNext = "the depth trial, on: ";
-  const char* lead = kFirst;
-  while (*text != '\0') {
-    const std::size_t room = kLogTextBytes - 1 - std::strlen(lead);
-    std::size_t take = std::strlen(text);
-    if (take > room) {
-      take = room;
-      while (take > 1 && text[take] != ' ') {
-        --take;
-      }
-    }
-    log_line("%s%.*s", lead, static_cast<int>(take), text);
-    text += take;
-    while (*text == ' ') {
-      ++text;
-    }
-    lead = kNext;
-  }
-}
+void say(const char* text) noexcept { hooks_depth::say("the depth trial", text); }
 
 // When lines are due; in a test build, GRACEUI_TEST_DEPTH_MS apart.
 std::uint64_t due_ms(std::size_t told) noexcept {
@@ -272,6 +274,26 @@ void end(std::uint64_t passed_ms, const char* why) noexcept {
 
 }  // namespace
 
+void say(const char* what, const char* text) noexcept {
+  const char* lead = ": ";
+  while (*text != '\0') {
+    const std::size_t room = kLogTextBytes - 1 - std::strlen(what) - std::strlen(lead);
+    std::size_t take = std::strlen(text);
+    if (take > room) {
+      take = room;
+      while (take > 1 && text[take] != ' ') {
+        --take;
+      }
+    }
+    log_line("%s%s%.*s", what, lead, static_cast<int>(take), text);
+    text += take;
+    while (*text == ' ') {
+      ++text;
+    }
+    lead = ", on: ";
+  }
+}
+
 // ---- The detours.
 
 void STDMETHODCALLTYPE create_depth_stencil_view_detour(ID3D12Device* device, ID3D12Resource* picture,
@@ -297,7 +319,7 @@ void STDMETHODCALLTYPE resource_barrier_detour(ID3D12GraphicsCommandList* list, 
   resource_barrier(list, count, barriers);
 }
 
-void submitted(UINT count, ID3D12CommandList* const* lists) noexcept {
+void submitted(ID3D12CommandQueue* queue, UINT count, ID3D12CommandList* const* lists) noexcept {
   if (lists == nullptr || !listening.load(std::memory_order_acquire) || !g_waiting.load(std::memory_order_relaxed)) {
     return;
   }
@@ -308,7 +330,8 @@ void submitted(UINT count, ID3D12CommandList* const* lists) noexcept {
       names[i] = name_of(lists[from + i]);
     }
     if (const Hold hold; hold) {
-      g_book->watch.submitted(std::span<const DepthName>(names.data(), some));
+      g_book->watch.submitted(std::span<const DepthName>(names.data(), some),
+                              DepthHand{name_of(queue), GetCurrentThreadId()});
       g_waiting.store(g_book->watch.waiting(), std::memory_order_relaxed);
     }
   }
@@ -317,7 +340,9 @@ void submitted(UINT count, ID3D12CommandList* const* lists) noexcept {
 void frame(ID3D12Device* device) noexcept {
   if (listening.load(std::memory_order_acquire)) {
     if (const Hold hold; hold) {
-      g_book->watch.presented();
+      const std::uint64_t missed = g_missed.load(std::memory_order_relaxed);
+      g_book->watch.presented(missed != g_missed_before);
+      g_missed_before = missed;
       g_waiting.store(g_book->watch.waiting(), std::memory_order_relaxed);
     }
   } else if (device != nullptr && wants_device.load(std::memory_order_relaxed) &&
@@ -328,6 +353,43 @@ void frame(ID3D12Device* device) noexcept {
     }
     hooks::wake();
   }
+}
+
+Own own(ID3D12CommandQueue* queue, std::uint32_t width, std::uint32_t height, int after) noexcept {
+  Own out;
+  if (!listening.load(std::memory_order_acquire)) {
+    return out;
+  }
+  if (const Hold hold(false); hold) {
+    out.is = g_book->watch.own(width, height, after);
+  } else {
+    out.why = Why::in_use;
+    return out;
+  }
+  const DepthName name = out.is.name;
+  if (name == 0) {
+    out.why = Why::none_like_it;
+  } else if (!out.is.in_last) {
+    out.why = Why::not_in_frame;
+  } else if (!out.is.by_one || out.is.by != DepthHand{name_of(queue), GetCurrentThreadId()}) {
+    out.why = Why::not_ours;
+  } else if (out.is.alike < kSure || out.is.state == grace::draw::kStateUnknown) {
+    out.why = Why::not_alike;
+  } else if (ID3D12Resource* const kept = g_kept.load(std::memory_order_acquire); name_of(kept) != name) {
+    out.why = Why::not_held;
+    if (kept == nullptr) {
+      g_keep.store(name, std::memory_order_release);
+    }
+  } else {
+    out.why = Why::sure;
+    out.picture = kept;
+  }
+  return out;
+}
+
+ID3D12Resource* let_go() noexcept {
+  g_keep.store(0, std::memory_order_release);
+  return g_kept.exchange(nullptr, std::memory_order_acq_rel);
 }
 
 // ---- GraceUI's own thread.

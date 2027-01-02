@@ -10,6 +10,7 @@ add_library(grace_host STATIC
   abi.cpp
   anticheat.cpp
   browser.cpp
+  depth_read.cpp
   desktop.cpp
   display.cpp
   draw.cpp

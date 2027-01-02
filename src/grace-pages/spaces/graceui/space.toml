@@ -223,6 +223,18 @@ home = "graceui.compatibility"
 effect = "now"
 availability = "live"
 
+# The depth test (G60, D560): a few points read at the end of a frame, and written to the log. It listens too.
+[[setting]]
+key = "ui.trial.depth_read"
+type = "bool"
+default = false
+label = "Read the depth picture"
+help = "In game, while a floating menu is in sight, GraceUI reads how far away a few points of the picture are and writes that to its log, for ten minutes. It draws nothing and changes nothing."
+synonyms = ["trial", "test", "depth", "read", "far", "near"]
+home = "graceui.compatibility"
+effect = "now"
+availability = "live"
+
 [[setting]]
 key = "hotkeys.menu"
 type = "key_name"
@@ -428,7 +440,7 @@ blocks = [{ kind = "component", component = "check_list", topic = "graceui.compa
 id = "trials"
 title = "For a test"
 description = "Switches a mod's author may ask you to turn on for a test. Leave them off otherwise."
-blocks = [{ kind = "settings", keys = ["ui.trial.depth"] }]
+blocks = [{ kind = "settings", keys = ["ui.trial.depth", "ui.trial.depth_read"] }]
 
 [[page]]
 id = "graceui.log"

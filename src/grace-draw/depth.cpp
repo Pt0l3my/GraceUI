@@ -235,14 +235,17 @@ void DepthWatch::aliased(DepthName before, DepthName after) noexcept {
   }
 }
 
-void DepthWatch::done(const Waiting& waiting, std::uint8_t list) noexcept {
+void DepthWatch::done(const Waiting& waiting, std::uint8_t list, const DepthHand& by) noexcept {
   DepthPicture& picture = told_.pictures[waiting.picture];
   const DepthChange& change = waiting.change;
   ++picture.changes;
   if (!picture.touched) {
     picture.touched = true;
     ++picture.frames;
+    picture.by = by;
+    picture.by_one = true;
   }
+  picture.by_one = picture.by_one && picture.by == by;
   const auto kind = std::find_if(picture.kinds.begin(), picture.kinds.end(), [&change](const DepthPicture::Kind& k) {
     return k.count == 0 || k.change == change;
   });
@@ -273,7 +276,7 @@ void DepthWatch::done(const Waiting& waiting, std::uint8_t list) noexcept {
   }
 }
 
-void DepthWatch::submitted(std::span<const DepthName> lists) noexcept {
+void DepthWatch::submitted(std::span<const DepthName> lists, const DepthHand& by) noexcept {
   for (const DepthName list : lists) {
     const auto end = lists_waiting_.begin() + list_count_;
     const auto at = std::find_if(lists_waiting_.begin(), end, [list](const List& one) { return one.name == list; });
@@ -281,7 +284,7 @@ void DepthWatch::submitted(std::span<const DepthName> lists) noexcept {
       continue;
     }
     for (std::uint16_t next = at->first; next != kNone; next = waiting_[next].next) {
-      done(waiting_[next], static_cast<std::uint8_t>(std::min(lists_, 255u)));
+      done(waiting_[next], static_cast<std::uint8_t>(std::min(lists_, 255u)), by);
     }
     give_up(*at);
     ++lists_;
@@ -332,29 +335,44 @@ void DepthWatch::presented(bool missed) noexcept {
   }
 }
 
-DepthOwn DepthWatch::own(std::uint32_t width, std::uint32_t height) const noexcept {
+DepthOwn DepthWatch::own(std::uint32_t width, std::uint32_t height, int after) const noexcept {
   constexpr std::uint32_t kNoShader = 0x8;  // D3D12_RESOURCE_FLAG_DENY_SHADER_RESOURCE
-  DepthOwn out;
-  std::uint64_t most = 0;
   if (width == 0 || height == 0) {
-    return out;
+    return {};
   }
-  for (int i = 0; i < told_.count; ++i) {
-    const DepthPicture& p = told_.pictures[static_cast<std::size_t>(i)];
+  const auto fits = [&](const DepthPicture& p) {
     const DepthLike& like = p.like;
-    const std::uint64_t size = like.width * like.height;
     // Its shape is the display's to within two of its own pixels: an upscaler's is rounded.
     const std::uint64_t wide = like.height * std::uint64_t{width} / height;
-    if (p.gone || like.samples != 1 || like.layers != 1 || like.mips != 1 || (like.flags & kNoShader) != 0 ||
-        depth_read_as(like.format) == 0 || p.frames * 2 <= told_.frames || like.height > height ||
-        like.height * std::uint64_t{4} < height || (like.width > wide ? like.width - wide : wide - like.width) > 2 ||
-        size <= most) {
-      continue;
+    return !p.gone && like.samples == 1 && like.layers == 1 && like.mips == 1 && (like.flags & kNoShader) == 0 &&
+           depth_read_as(like.format) != 0 && p.frames * 2 > told_.frames && like.height <= height &&
+           like.height * std::uint64_t{4} >= height && (like.width > wide ? like.width - wide : wide - like.width) <= 2;
+  };
+  // The best of those that come after the last one taken, `after` times over.
+  const auto before = [&](int a, int b) {
+    const DepthPicture& one = told_.pictures[static_cast<std::size_t>(a)];
+    const DepthPicture& other = told_.pictures[static_cast<std::size_t>(b)];
+    const std::uint64_t size = one.like.width * one.like.height;
+    const std::uint64_t other_size = other.like.width * other.like.height;
+    return size != other_size ? size > other_size : one.changes != other.changes ? one.changes > other.changes : a < b;
+  };
+  int last = -1;
+  for (int taken = 0; taken <= after; ++taken) {
+    int best = -1;
+    for (int i = 0; i < told_.count; ++i) {
+      if (fits(told_.pictures[static_cast<std::size_t>(i)]) && (last < 0 || before(last, i)) &&
+          (best < 0 || before(i, best))) {
+        best = i;
+      }
     }
-    most = size;
-    out = {names_[static_cast<std::size_t>(i)].load(std::memory_order_acquire), like, p.end, p.alike, p.in_last};
+    if (best < 0) {
+      return {};
+    }
+    last = best;
   }
-  return out;
+  const DepthPicture& p = told_.pictures[static_cast<std::size_t>(last)];
+  return {names_[static_cast<std::size_t>(last)].load(std::memory_order_acquire), p.like, p.end, p.alike, p.in_last, p.by,
+          p.by_one};
 }
 
 std::uint32_t depth_read_as(std::uint32_t format) noexcept {

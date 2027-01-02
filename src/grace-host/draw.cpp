@@ -49,6 +49,7 @@
 #include <vector>
 
 #include "counters.h"
+#include "depth_read.h"
 #include "desktop.h"
 #include "display.h"
 #include "draw_alloc.h"
@@ -2290,6 +2291,7 @@ ImDrawList* standing_list(std::uint32_t i, const grace::abi::PanelView& view, fl
   if (!standing::stand(i, view, display_width, display_height, g_present_delta, screen)) {
     return nullptr;
   }
+  depth_read::seen(screen, display_width, display_height);  // the depth test's points, while it is on (D560)
   const grace::abi::DrawListData* flat =
       panel_data(i, view, grace::abi::Rect{0.0f, 0.0f, view.desc.width, view.desc.height});
   if (flat == nullptr) {
@@ -2898,6 +2900,12 @@ bool has_queue() noexcept { return g.queue != nullptr; }
 
 ID3D12Device* device() noexcept { return g.chain_device; }
 ID3D12Device* own_device() noexcept { return g.device; }
+
+void shown(Shown& out) noexcept {
+  if (!g.off && g.swap_chain != nullptr) {
+    out = {g.device, g.queue, g.width, g.height};
+  }
+}
 
 void set_queue(ID3D12CommandQueue* queue, QueueMethod method) noexcept {
   if (queue == g.queue) {

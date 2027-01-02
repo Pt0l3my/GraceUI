@@ -404,7 +404,8 @@
             {
               "kind": "settings",
               "keys": [
-                "ui.trial.depth"
+                "ui.trial.depth",
+                "ui.trial.depth_read"
               ]
             }
           ]

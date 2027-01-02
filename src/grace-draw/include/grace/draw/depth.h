@@ -48,6 +48,16 @@ struct DepthChange {
   bool operator==(const DepthChange&) const = default;
 };
 
+// A picture or a list, by the number the host knows it by; 0 is none. A queue too.
+using DepthName = std::uint64_t;
+
+// Who hands lists in: the queue they go to, and the thread that does it.
+struct DepthHand {
+  DepthName queue = 0;
+  std::uint64_t thread = 0;
+  bool operator==(const DepthHand&) const = default;
+};
+
 struct DepthPicture {
   DepthLike like;
   std::uint32_t views = 0;            // made of it since it was first heard of; 0: heard of by its changes alone
@@ -72,6 +82,8 @@ struct DepthPicture {
   std::uint64_t alike = 0;              // the last frames that all left it in `end`, with nothing in doubt (D560)
   std::uint32_t end = kStateUnknown;    // where the last frame that changed it left it
   bool in_last = false;                 // the last frame changed it
+  DepthHand by;                         // who handed its changes in, in that frame
+  bool by_one = true;                   // and nobody else did
   bool touched = false;                 // in the frame being handed in
   bool open = false;                    // a split barrier of its depth has begun and not ended
   bool doubt = false;                   // in this frame: a change that didn't follow on, or its memory changed hands
@@ -104,16 +116,15 @@ struct DepthTold {
 // The format a shader reads the depth of a picture of `format` in, which was made typeless for it; 0 if there is none.
 std::uint32_t depth_read_as(std::uint32_t format) noexcept;
 
-// A picture or a list, by the number the host knows it by; 0 is none.
-using DepthName = std::uint64_t;
-
-// The one that looks like the game's own picture of the scene, as the last frame left it (D560).
+// One that looks like the game's own picture of the scene, as the last frame left it (D560).
 struct DepthOwn {
   DepthName name = 0;  // 0: there is none
   DepthLike like;
   std::uint32_t state = kStateUnknown;
   std::uint64_t alike = 0;
   bool in_last = false;
+  DepthHand by;
+  bool by_one = true;
 };
 
 class DepthWatch {
@@ -135,13 +146,14 @@ class DepthWatch {
   // An aliasing barrier, either side of which may be 0 (it doesn't say).
   void aliased(DepthName before, DepthName after) noexcept;
   // The lists handed to a queue, in order: what they recorded is now done.
-  void submitted(std::span<const DepthName> lists) noexcept;
+  void submitted(std::span<const DepthName> lists, const DepthHand& by = {}) noexcept;
   bool waiting() const noexcept { return list_count_ != 0; }
   // The game shows a frame. `missed`: a change may have gone unheard since the last.
   void presented(bool missed = false) noexcept;
   // The game's own picture of the scene, on a display of this size: one a shader may read, changed in most frames, of the
-  // display's shape and at least a quarter as high, and of those the largest.
-  DepthOwn own(std::uint32_t width, std::uint32_t height) const noexcept;
+  // display's shape and at least a quarter as high. Of several the largest, then the one changed the most; `after` so
+  // many others, for who has looked at those.
+  DepthOwn own(std::uint32_t width, std::uint32_t height, int after = 0) const noexcept;
   // Everything forgotten, for a trial that begins anew.
   void clear() noexcept;
 
@@ -164,7 +176,7 @@ class DepthWatch {
   int keep(DepthName picture, const DepthLike& like) noexcept;
   List* list_of(DepthName list) noexcept;
   std::uint32_t give_up(List& list) noexcept;  // its places free, and itself gone; how many they were
-  void done(const Waiting& change, std::uint8_t list) noexcept;
+  void done(const Waiting& change, std::uint8_t list, const DepthHand& by) noexcept;
   void no_more_waiting() noexcept;
 
   std::array<std::atomic<DepthName>, DepthTold::kPictures> names_{};

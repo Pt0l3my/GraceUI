@@ -15,6 +15,9 @@
 #include <d3d12.h>
 
 #include <atomic>
+#include <cstdint>
+
+#include "grace/draw/depth.h"
 
 namespace grace::host::hooks_depth {
 
@@ -28,12 +31,40 @@ ID3D12Device* take_device() noexcept;
 void begin(const char* refused) noexcept;  // the hooks are in place, or why they are not: said, and listened to
 DWORD wait_ms() noexcept;
 void serve() noexcept;  // the lines when they are due
+// A text of any length in the log, as `what`'s, broken into lines at its spaces.
+void say(const char* what, const char* text) noexcept;
 
 // ---- The presenting thread, within a frame of the bound swap chain and before it is shown. No wait, no allocation
 // (invariant 10).
 void frame(ID3D12Device* device) noexcept;
+
+// The game's own depth picture as the frame just told leaves it, for the depth test (D560, depth_read.h): right after
+// frame(), on the same thread. Only if there is no doubt about it: every change of it in this frame was handed in by this
+// thread and to this queue, and so many frames have left it alike that the next word about it can only be the game's.
+inline constexpr std::uint64_t kSure = 30;  // frames
+enum class Why : std::uint8_t {
+  sure,
+  not_listening,
+  in_use,         // another thread had the book at this moment
+  none_like_it,   // no picture is like the game's own
+  not_in_frame,   // this frame didn't change it
+  not_ours,       // its changes came by another thread or another queue
+  not_alike,      // its last frames didn't all leave it alike, or something about it went unheard
+  not_held,       // the game hasn't named it since it was chosen
+};
+struct Own {
+  Why why = Why::not_listening;
+  ID3D12Resource* picture = nullptr;  // with a reference this file keeps, until let_go
+  grace::draw::DepthOwn is;
+};
+// On a display of this size; `after`: not that one but so many further on (DepthWatch::own).
+Own own(ID3D12CommandQueue* queue, std::uint32_t width, std::uint32_t height, int after) noexcept;
+// The picture kept, which is the caller's to release once the GPU is done with it; null if there is none. None is kept
+// from here on until own() chooses again.
+ID3D12Resource* let_go() noexcept;
+
 // ---- Any thread, inside ExecuteCommandLists, before the call goes on.
-void submitted(UINT count, ID3D12CommandList* const* lists) noexcept;
+void submitted(ID3D12CommandQueue* queue, UINT count, ID3D12CommandList* const* lists) noexcept;
 
 // ---- The detours, and where their originals go (hooks.cpp's table).
 using CreateDepthStencilViewFn = void(STDMETHODCALLTYPE*)(ID3D12Device*, ID3D12Resource*,

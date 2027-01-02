@@ -31,6 +31,7 @@
 
 #include "MinHook.h"
 #include "counters.h"
+#include "depth_read.h"
 #include "draw.h"
 #include "draw_alloc.h"
 #include "draw_atlas.h"
@@ -771,6 +772,9 @@ bool guarded_before_present(IDXGISwapChain* chain, UINT flags, FrameParts& parts
     if (bound) {
       parts = take_parts();
       hooks_depth::frame(draw::own_device());  // the depth trial's (D552): a look at two flags while it is off
+      draw::Shown shown{};
+      draw::shown(shown);
+      depth_read::frame(shown.device, shown.queue, shown.width, shown.height);  // the depth test's (D560): likewise
     }
     return bound;
   } catch (const ImGuiAssertion& failed) {
@@ -905,7 +909,7 @@ void STDMETHODCALLTYPE execute_command_lists_detour(ID3D12CommandQueue* queue, U
         }
       }
     }
-    hooks_depth::submitted(count, lists);
+    hooks_depth::submitted(queue, count, lists);
   }
   g_execute_command_lists(queue, count, lists);
 }
@@ -1419,6 +1423,7 @@ void follow_depth() noexcept {
     device->Release();
   }
   hooks_depth::serve();
+  depth_read::serve();
 }
 
 // ---- Beside another mod in D3D12CreateDevice: GraceUI's own thread's part (G50, D457).
@@ -1615,7 +1620,7 @@ void tell_beside() noexcept {
       const DWORD look = input::cursor_wait_ms();
       const DWORD pad = lists::wait_ms();  // a list's sticks and held directions (D520)
       WaitForSingleObject(g_wake, std::min({look != 0 ? std::min(wait, look) : wait, pad != 0 ? pad : INFINITE, beside_wait_ms(),
-                                            frame_times::wait_ms(), hooks_depth::wait_ms()}));
+                                            frame_times::wait_ms(), hooks_depth::wait_ms(), depth_read::wait_ms()}));
     } else {
       Sleep(50);
     }

@@ -1,7 +1,7 @@
 {
   "schema": {
     "number": 1,
-    "hash": "e3099b0e5b09d233"
+    "hash": "033f0bd760c1d713"
   },
   "settings": [
     {
@@ -279,6 +279,25 @@
         "test",
         "depth",
         "listen"
+      ],
+      "home": "graceui.compatibility",
+      "effect": "now",
+      "availability": "live",
+      "locked": false
+    },
+    {
+      "key": "ui.trial.depth_read",
+      "type": "bool",
+      "default": false,
+      "label": "Read the depth picture",
+      "help": "In game, while a floating menu is in sight, GraceUI reads how far away a few points of the picture are and writes that to its log, for ten minutes. It draws nothing and changes nothing.",
+      "synonyms": [
+        "trial",
+        "test",
+        "depth",
+        "read",
+        "far",
+        "near"
       ],
       "home": "graceui.compatibility",
       "effect": "now",

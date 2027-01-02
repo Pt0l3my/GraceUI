@@ -26,6 +26,7 @@
 #include <vector>
 
 #include "browser.h"
+#include "depth_read.h"
 #include "desktop.h"
 #include "draw.h"
 #include "draw_atlas.h"
@@ -833,7 +834,9 @@ void follow_settings(State& m) {
     g_reduce_motion.store(store.held("ui.menu.reduce_motion") == true, std::memory_order_relaxed);
     g_virtual_mouse.store(store.held("ui.pad.virtual_mouse") == true, std::memory_order_relaxed);
     follow_screen(store);
-    hooks_depth::want(store.held("ui.trial.depth") == true);  // D552
+    const bool reads_depth = store.held("ui.trial.depth_read") == true;  // D560
+    hooks_depth::want(reads_depth || store.held("ui.trial.depth") == true);  // D552: what it reads, it hears of first
+    depth_read::want(reads_depth);
     m.backdrop = backdrop_of(store);
     m.layout = store.held("ui.menu.layout") == "windowed" ? grace::desktop::Layout::windowed
                                                           : grace::desktop::Layout::full;  // G46
