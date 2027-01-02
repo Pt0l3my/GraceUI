@@ -174,17 +174,63 @@ void DepthWatch::changed(DepthName list, DepthName picture, const DepthLike& lik
   if (at < 0) {
     return;
   }
-  if (waiting_count_ == kWaiting) {
+  List* const its = list_of(list);
+  const std::uint16_t place = its == nullptr ? kNone : free_ != kNone ? free_ : used_ < kWaiting ? used_++ : kNone;
+  if (place == kNone) {
     ++told_.lost;
+    lost_now_ = true;
     return;
   }
-  waiting_[static_cast<std::size_t>(waiting_count_++)] = {list, static_cast<std::uint8_t>(at), change, told_.frames};
+  if (place == free_) {
+    free_ = waiting_[place].next;
+  }
+  waiting_[place] = {change, kNone, static_cast<std::uint8_t>(at)};
+  (its->last == kNone ? its->first : waiting_[its->last].next) = place;
+  its->last = place;
+  its->frame = told_.frames;
+}
+
+// The list of this name, or a new one in its place; null if there is no room.
+DepthWatch::List* DepthWatch::list_of(DepthName list) noexcept {
+  if (list_last_ < list_count_ && lists_waiting_[static_cast<std::size_t>(list_last_)].name == list) {
+    return &lists_waiting_[static_cast<std::size_t>(list_last_)];
+  }
+  const auto end = lists_waiting_.begin() + list_count_;
+  const auto at = std::find_if(lists_waiting_.begin(), end, [list](const List& one) { return one.name == list; });
+  if (at == end) {
+    if (list_count_ == kLists) {
+      return nullptr;
+    }
+    lists_waiting_[static_cast<std::size_t>(list_count_++)] = {list, told_.frames, kNone, kNone};
+  }
+  list_last_ = static_cast<int>(at - lists_waiting_.begin());
+  return &lists_waiting_[static_cast<std::size_t>(list_last_)];
+}
+
+std::uint32_t DepthWatch::give_up(List& list) noexcept {
+  std::uint32_t count = 0;
+  for (std::uint16_t at = list.first; at != kNone; ++count) {
+    const std::uint16_t next = waiting_[at].next;
+    waiting_[at].next = free_;
+    free_ = at;
+    at = next;
+  }
+  list = lists_waiting_[static_cast<std::size_t>(--list_count_)];
+  return count;
+}
+
+void DepthWatch::no_more_waiting() noexcept {
+  list_count_ = list_last_ = 0;
+  free_ = kNone;
+  used_ = 0;
+  lost_now_ = false;
 }
 
 void DepthWatch::aliased(DepthName before, DepthName after) noexcept {
   for (const DepthName side : {before, after}) {
     if (const int at = find(side); at >= 0) {
       ++told_.pictures[static_cast<std::size_t>(at)].shared;
+      told_.pictures[static_cast<std::size_t>(at)].doubt = true;
     }
   }
 }
@@ -210,8 +256,14 @@ void DepthWatch::done(const Waiting& waiting, std::uint8_t list) noexcept {
   // is made by its second half.
   picture.in_parts = picture.in_parts || (change.part != kWholePicture && (picture.like.layers > 1 || picture.like.mips > 1));
   const bool first = change.part == kWholePicture || change.part == 0;
+  if (first) {
+    picture.open = change.begins;
+  }
   if (first && !change.begins) {
-    picture.broken += picture.state != kStateUnknown && picture.state != change.before ? 1 : 0;
+    if (picture.state != kStateUnknown && picture.state != change.before) {
+      ++picture.broken;
+      picture.doubt = true;
+    }
     picture.state = change.after;
   }
   if (step_count_ < DepthTold::kSteps) {
@@ -223,29 +275,33 @@ void DepthWatch::done(const Waiting& waiting, std::uint8_t list) noexcept {
 
 void DepthWatch::submitted(std::span<const DepthName> lists) noexcept {
   for (const DepthName list : lists) {
-    if (waiting_count_ == 0) {
-      return;
+    const auto end = lists_waiting_.begin() + list_count_;
+    const auto at = std::find_if(lists_waiting_.begin(), end, [list](const List& one) { return one.name == list; });
+    if (at == end) {
+      continue;
     }
-    int kept = 0;
-    bool any = false;
-    for (int i = 0; i < waiting_count_; ++i) {
-      const Waiting& waiting = waiting_[static_cast<std::size_t>(i)];
-      if (waiting.list == list) {
-        done(waiting, static_cast<std::uint8_t>(std::min(lists_, 255u)));
-        any = true;
-      } else {
-        waiting_[static_cast<std::size_t>(kept++)] = waiting;
-      }
+    for (std::uint16_t next = at->first; next != kNone; next = waiting_[next].next) {
+      done(waiting_[next], static_cast<std::uint8_t>(std::min(lists_, 255u)));
     }
-    waiting_count_ = kept;
-    lists_ += any ? 1 : 0;
+    give_up(*at);
+    ++lists_;
   }
 }
 
-void DepthWatch::presented() noexcept {
+void DepthWatch::presented(bool missed) noexcept {
   ++told_.frames;
+  const bool doubt = missed || lost_now_;
+  lost_now_ = false;
   for (int i = 0; i < told_.count; ++i) {
     DepthPicture& picture = told_.pictures[static_cast<std::size_t>(i)];
+    if (doubt || picture.doubt || picture.open) {
+      picture.alike = 0;
+    } else if (picture.touched) {
+      picture.alike = picture.state == picture.end ? picture.alike + 1 : 1;
+    }
+    picture.end = picture.touched ? picture.state : picture.end;
+    picture.in_last = picture.touched;
+    picture.doubt = false;
     if (picture.touched) {
       const auto end = std::find_if(picture.ends.begin(), picture.ends.end(), [&picture](const DepthPicture::End& e) {
         return e.frames == 0 || e.state == picture.state;
@@ -267,15 +323,48 @@ void DepthWatch::presented() noexcept {
   steps_left_out_ = 0;
   lists_ = 0;
   // A list recorded and thrown away is never handed in: its changes wait for nothing.
-  int kept = 0;
-  for (int i = 0; i < waiting_count_; ++i) {
-    if (told_.frames - waiting_[static_cast<std::size_t>(i)].frame <= kAliveFrames) {
-      waiting_[static_cast<std::size_t>(kept++)] = waiting_[static_cast<std::size_t>(i)];
+  for (int i = 0; i < list_count_;) {
+    if (List& list = lists_waiting_[static_cast<std::size_t>(i)]; told_.frames - list.frame <= kAliveFrames) {
+      ++i;
     } else {
-      ++told_.lost;
+      told_.lost += give_up(list);
     }
   }
-  waiting_count_ = kept;
+}
+
+DepthOwn DepthWatch::own(std::uint32_t width, std::uint32_t height) const noexcept {
+  constexpr std::uint32_t kNoShader = 0x8;  // D3D12_RESOURCE_FLAG_DENY_SHADER_RESOURCE
+  DepthOwn out;
+  std::uint64_t most = 0;
+  if (width == 0 || height == 0) {
+    return out;
+  }
+  for (int i = 0; i < told_.count; ++i) {
+    const DepthPicture& p = told_.pictures[static_cast<std::size_t>(i)];
+    const DepthLike& like = p.like;
+    const std::uint64_t size = like.width * like.height;
+    // Its shape is the display's to within two of its own pixels: an upscaler's is rounded.
+    const std::uint64_t wide = like.height * std::uint64_t{width} / height;
+    if (p.gone || like.samples != 1 || like.layers != 1 || like.mips != 1 || (like.flags & kNoShader) != 0 ||
+        depth_read_as(like.format) == 0 || p.frames * 2 <= told_.frames || like.height > height ||
+        like.height * std::uint64_t{4} < height || (like.width > wide ? like.width - wide : wide - like.width) > 2 ||
+        size <= most) {
+      continue;
+    }
+    most = size;
+    out = {names_[static_cast<std::size_t>(i)].load(std::memory_order_acquire), like, p.end, p.alike, p.in_last};
+  }
+  return out;
+}
+
+std::uint32_t depth_read_as(std::uint32_t format) noexcept {
+  switch (format) {
+    case 19: return 21;  // R32G8X24 typeless as R32 X8X24 typeless
+    case 39: return 41;  // R32
+    case 44: return 46;  // R24 X8
+    case 53: return 56;  // R16
+    default: return 0;
+  }
 }
 
 void DepthWatch::clear() noexcept {
@@ -291,8 +380,9 @@ void DepthWatch::clear() noexcept {
   told_.count = told_.step_count = 0;
   told_.not_kept = told_.frames = told_.lost = 0;
   told_.steps_left_out = told_.lists = 0;
-  waiting_count_ = step_count_ = 0;
+  step_count_ = 0;
   steps_left_out_ = lists_ = 0;
+  no_more_waiting();
 }
 
 // ---- In words.

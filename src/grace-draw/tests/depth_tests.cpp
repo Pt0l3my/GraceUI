@@ -7,6 +7,8 @@
 #include <array>
 #include <memory>
 #include <string>
+#include <utility>
+#include <vector>
 
 #include "alloc_counter.h"
 #include "grace/draw/depth.h"
@@ -222,17 +224,26 @@ TEST_CASE("depth watch: no room is ever overrun, and nothing waits for ever") {
   CHECK(watch->told().not_kept == 100 - DepthTold::kPictures);
   watch->changed(1, 90 << 12, kMain, kToRead);  // one there was no room for
   CHECK_FALSE(watch->waiting());
-  for (int i = 0; i < 300; ++i) {
+  constexpr int kMany = DepthWatch::kWaiting + 300;
+  for (int i = 0; i < kMany; ++i) {
     watch->changed(1, 1 << 12, kMain, i % 2 == 0 ? kToRead : kToWrite);
   }
-  CHECK(watch->told().lost == 300 - DepthWatch::kWaiting);
+  CHECK(watch->told().lost == 300);
   submit(*watch, {2});
   CHECK(watch->waiting());
   for (int i = 0; i < 9; ++i) {
     watch->presented();
   }
   CHECK_FALSE(watch->waiting());  // the list was thrown away
-  CHECK(watch->told().lost == 300);
+  CHECK(watch->told().lost == kMany);
+  for (DepthName list = 1000; list < 1000 + 300; ++list) {  // more lists than there is room for
+    watch->changed(list, 1 << 12, kMain, kToRead);
+  }
+  CHECK(watch->told().lost == kMany + 300 - DepthWatch::kLists);
+  for (int i = 0; i < 9; ++i) {
+    watch->presented();
+  }
+  CHECK_FALSE(watch->waiting());
   for (std::uint32_t i = 0; i < 100; ++i) {  // a hundred kinds of change, and a hundred steps in one frame
     watch->changed(1, 1 << 12, kMain, {i, i + 1, kWholePicture, false});
   }
@@ -257,6 +268,112 @@ TEST_CASE("depth watch: no room is ever overrun, and nothing waits for ever") {
   CHECK(use_of(*watch, -1).empty());
   CHECK(use_of(*watch, DepthTold::kPictures).empty());
   CHECK(picture_of(*watch, -1).empty());
+}
+
+TEST_CASE("depth watch: a frame of a thousand changes in fifteen lists recorded at once, none lost (D560)") {
+  const auto watch = std::make_unique<DepthWatch>();
+  constexpr DepthName kPicture = 0x1000;
+  constexpr int kInList = 70;  // the game of the owner's round changed its own some 900 times in a frame
+  std::vector<DepthName> lists;
+  for (DepthName list = 1; list <= 15; ++list) {
+    lists.push_back(list);
+  }
+  for (int frame = 0; frame < 40; ++frame) {
+    for (int i = 0; i < kInList; ++i) {
+      for (const DepthName list : lists) {  // each on a thread of its own, all at once; each leaves it as it finds it
+        watch->changed(list, kPicture, kMain, i % 2 == 0 ? DepthChange{kDepthWrite, kPixelRead, 0, false}
+                                                         : DepthChange{kPixelRead, kDepthWrite, 0, false});
+      }
+    }
+    watch->submitted(lists);
+    watch->presented();
+  }
+  const DepthPicture& p = watch->told().pictures[0];
+  CHECK(watch->told().lost == 0);
+  CHECK(p.changes == 40 * 15 * kInList);
+  CHECK(p.broken == 0);
+  CHECK(p.alike == 40);
+  CHECK(p.ends[0].state == kDepthWrite);
+  CHECK(p.ends[0].frames == 40);
+  CHECK_FALSE(watch->waiting());
+}
+
+TEST_CASE("depth watch: how long every frame has ended alike, and what makes it begin anew (D560)") {
+  const auto watch = std::make_unique<DepthWatch>();
+  constexpr DepthName kPicture = 0x1000;
+  const auto frame = [&](const std::vector<DepthChange>& changes, bool missed = false) {
+    for (const DepthChange& change : changes) {
+      watch->changed(1, kPicture, kMain, change);
+    }
+    watch->submitted(std::vector<DepthName>{1});
+    watch->presented(missed);
+    return watch->own(1280, 720);
+  };
+  const std::vector<DepthChange> usual{{kDepthWrite, kPixelRead, 0, false}, {kPixelRead, kDepthWrite, 0, false}};
+  for (int i = 1; i <= 50; ++i) {
+    const DepthOwn own = frame(usual);
+    CHECK(own.name == kPicture);
+    CHECK(own.state == kDepthWrite);
+    CHECK(own.alike == static_cast<std::uint64_t>(i));
+    CHECK(own.in_last);
+  }
+  // The stencil's own changes say nothing of the depth.
+  CHECK(frame({{kDepthWrite, kPixelRead, 1, false}, {kPixelRead, kDepthWrite, 1, false}}).alike == 51);
+  CHECK(frame(usual).alike == 52);
+  // Something unheard, a change that doesn't follow on, one only begun, memory that changed hands: nothing is sure then.
+  CHECK(frame(usual, true).alike == 0);
+  CHECK(frame(usual).alike == 1);
+  CHECK(frame({{kPixelRead, kDepthWrite, 0, false}}).alike == 0);
+  CHECK(frame(usual).alike == 1);
+  CHECK(frame({{kDepthWrite, kPixelRead, 0, true}}).alike == 0);
+  CHECK(frame({{kDepthWrite, kPixelRead, 0, false}, {kPixelRead, kDepthWrite, 0, false}}).alike == 1);
+  watch->aliased(kPicture, 0x9000);
+  CHECK(frame(usual).alike == 0);
+  CHECK(frame(usual).alike == 1);
+  // Another state at the end is a beginning too, and a frame without it changes nothing but that it was not in it.
+  CHECK(frame({{kDepthWrite, kPixelRead, 0, false}}).alike == 1);
+  CHECK(watch->own(1280, 720).state == kPixelRead);
+  watch->presented();
+  CHECK(watch->own(1280, 720).alike == 1);
+  CHECK_FALSE(watch->own(1280, 720).in_last);
+}
+
+TEST_CASE("depth watch: which picture is the game's own (D560)") {
+  const auto watch = std::make_unique<DepthWatch>();
+  const auto like = [](std::uint64_t width, std::uint32_t height, std::uint32_t format, std::uint32_t flags = 0x2) {
+    DepthLike out;
+    out.width = width;
+    out.height = height;
+    out.format = format;
+    out.flags = flags;
+    return out;
+  };
+  const DepthLike shadow = like(4096, 4096, 53);
+  const DepthLike half = like(960, 540, 19);
+  const DepthLike whole = like(1920, 1080, 19);
+  const DepthLike unread = like(1920, 1080, 19, 0x2 | 0x8);  // no shader may read it
+  const DepthLike typed = like(1920, 1080, 20);              // made as a depth, which no shader can name
+  const auto frames = [&](const std::vector<std::pair<DepthName, DepthLike>>& pictures, int count) {
+    for (int i = 0; i < count; ++i) {
+      for (const auto& [name, one] : pictures) {
+        watch->changed(1, name, one, {kDepthWrite, kPixelRead, 0, false});
+        watch->changed(1, name, one, {kPixelRead, kDepthWrite, 0, false});
+      }
+      watch->submitted(std::vector<DepthName>{1});
+      watch->presented();
+    }
+  };
+  CHECK(watch->own(1920, 1080).name == 0);
+  frames({{0x1000, shadow}, {0x2000, unread}, {0x3000, typed}}, 10);
+  CHECK(watch->own(1920, 1080).name == 0);
+  frames({{0x4000, half}}, 30);
+  CHECK(watch->own(1920, 1080).name == 0x4000);  // an upscaler's, drawn smaller
+  frames({{0x4000, half}, {0x5000, whole}}, 60);
+  CHECK(watch->own(1920, 1080).name == 0x5000);
+  CHECK(watch->own(2560, 1080).name == 0);  // of another shape than the display
+  CHECK(watch->own(0, 0).name == 0);
+  CHECK(depth_read_as(19) == 21);
+  CHECK(depth_read_as(28) == 0);
 }
 
 TEST_CASE("depth watch: allocates nothing, and its states have names") {

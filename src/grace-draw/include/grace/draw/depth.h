@@ -69,7 +69,12 @@ struct DepthPicture {
     std::uint64_t frames = 0;
   };
   std::array<End, 4> ends{};            // the state each frame left it in, and how many frames did
+  std::uint64_t alike = 0;              // the last frames that all left it in `end`, with nothing in doubt (D560)
+  std::uint32_t end = kStateUnknown;    // where the last frame that changed it left it
+  bool in_last = false;                 // the last frame changed it
   bool touched = false;                 // in the frame being handed in
+  bool open = false;                    // a split barrier of its depth has begun and not ended
+  bool doubt = false;                   // in this frame: a change that didn't follow on, or its memory changed hands
   bool in_parts = false;                // more than one mip or layer, changed one by one: `broken` says nothing then
   bool gone = false;                    // something else was made at its name since
 };
@@ -96,12 +101,27 @@ struct DepthTold {
   std::uint32_t lists = 0;         // that frame's lists with a change in them
 };
 
+// The format a shader reads the depth of a picture of `format` in, which was made typeless for it; 0 if there is none.
+std::uint32_t depth_read_as(std::uint32_t format) noexcept;
+
 // A picture or a list, by the number the host knows it by; 0 is none.
 using DepthName = std::uint64_t;
 
+// The one that looks like the game's own picture of the scene, as the last frame left it (D560).
+struct DepthOwn {
+  DepthName name = 0;  // 0: there is none
+  DepthLike like;
+  std::uint32_t state = kStateUnknown;
+  std::uint64_t alike = 0;
+  bool in_last = false;
+};
+
 class DepthWatch {
  public:
-  static constexpr int kWaiting = 256;
+  // Changes recorded and not handed in yet: a game may make some 900 in a frame (D560; 256 of them were too few), and the
+  // lists they stand in.
+  static constexpr int kWaiting = 4096;
+  static constexpr int kLists = 256;
 
   // Any thread, without the lock: whether `picture` is one of them. Wrong only for the moment another thread adds it.
   bool has(DepthName picture) const noexcept;
@@ -116,30 +136,47 @@ class DepthWatch {
   void aliased(DepthName before, DepthName after) noexcept;
   // The lists handed to a queue, in order: what they recorded is now done.
   void submitted(std::span<const DepthName> lists) noexcept;
-  bool waiting() const noexcept { return waiting_count_ != 0; }
-  // The game shows a frame.
-  void presented() noexcept;
+  bool waiting() const noexcept { return list_count_ != 0; }
+  // The game shows a frame. `missed`: a change may have gone unheard since the last.
+  void presented(bool missed = false) noexcept;
+  // The game's own picture of the scene, on a display of this size: one a shader may read, changed in most frames, of the
+  // display's shape and at least a quarter as high, and of those the largest.
+  DepthOwn own(std::uint32_t width, std::uint32_t height) const noexcept;
   // Everything forgotten, for a trial that begins anew.
   void clear() noexcept;
 
   const DepthTold& told() const noexcept { return told_; }
 
  private:
+  static constexpr std::uint16_t kNone = 0xFFFF;
   struct Waiting {
-    DepthName list = 0;
-    std::uint8_t picture = 0;
     DepthChange change;
-    std::uint64_t frame = 0;
+    std::uint16_t next = kNone;  // of its list; or of those that are free
+    std::uint8_t picture = 0;
+  };
+  struct List {
+    DepthName name = 0;
+    std::uint64_t frame = 0;  // the last one it was recorded in
+    std::uint16_t first = kNone;
+    std::uint16_t last = kNone;
   };
   int find(DepthName picture) const noexcept;
   int keep(DepthName picture, const DepthLike& like) noexcept;
+  List* list_of(DepthName list) noexcept;
+  std::uint32_t give_up(List& list) noexcept;  // its places free, and itself gone; how many they were
   void done(const Waiting& change, std::uint8_t list) noexcept;
+  void no_more_waiting() noexcept;
 
   std::array<std::atomic<DepthName>, DepthTold::kPictures> names_{};
   std::array<std::atomic<std::uint64_t>, 8> sieve_{};  // a bit for each name: what is none of them is told at once
   DepthTold told_{};
   std::array<Waiting, kWaiting> waiting_{};
-  int waiting_count_ = 0;
+  std::array<List, kLists> lists_waiting_{};
+  int list_count_ = 0;
+  int list_last_ = 0;             // the one asked for last: a thread records many changes in one
+  std::uint16_t free_ = kNone;    // the first free place of those used before
+  std::uint16_t used_ = 0;        // and how many were ever used
+  bool lost_now_ = false;         // a change had no room in this frame
   std::array<DepthStep, DepthTold::kSteps> steps_{};
   int step_count_ = 0;
   std::uint32_t steps_left_out_ = 0;
