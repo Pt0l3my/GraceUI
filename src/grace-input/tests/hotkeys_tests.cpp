@@ -957,6 +957,51 @@ TEST_CASE("the same with the keyboard taken back, and with a mouse button (D515)
   }
 }
 
+TEST_CASE("a release told by a message counts for every device read before it, whichever is read next (D515, D558)") {
+  // Two mice, or two keyboards: the one with the button is read, the button comes up by its message, and then the other
+  // is read, before a panel is granted input. That later read says nothing of the first one's, whose last is older than
+  // the release.
+  World world;
+  const int devices[2] = {};
+  const auto read_mouse = [&](int device, bool left) {
+    MouseState state;
+    state.buttons[0] = left ? 0x80 : 0;
+    world.mouse.filter(state, world.capture, kStart, &devices[device]);
+  };
+  const auto read_keyboard = [&](int device, bool g) {
+    std::uint8_t state[256] = {};
+    state[kG] = g ? 0x80 : 0;
+    world.keyboard.filter(state, world.capture, KeyBits{}, KeyBits{}, kStart, KeyBits{}, &devices[device]);
+  };
+  read_mouse(1, false);
+  read_keyboard(1, false);
+  CHECK(world.rules.mouse_button(0, true).route == Route::game);
+  CHECK(world.press(kG, kVkG).route == Route::game);
+  read_mouse(0, true);
+  read_keyboard(0, true);
+  SUBCASE("come up before the other is read") {
+    CHECK(world.rules.mouse_button(0, false).route == Route::game);
+    CHECK(world.release(kG, kVkG).route == Route::game);
+    read_mouse(1, false);
+    read_keyboard(1, false);
+    REQUIRE(world.capture.request(1, Kind::panel, want_all, kReady, kStart).answer == Answer::granted);
+    (void)world.rules.mouse_motion();
+    CHECK(world.rules.mouse_button(0, true).to_holder);
+    CHECK(world.press(kG, kVkG).to_holder);
+  }
+  SUBCASE("pressed anew, and read on the first before the message") {
+    CHECK(world.rules.mouse_button(0, false).route == Route::game);
+    CHECK(world.release(kG, kVkG).route == Route::game);
+    read_mouse(0, true);
+    read_keyboard(0, true);
+    read_mouse(1, false);
+    read_keyboard(1, false);
+    REQUIRE(world.capture.request(1, Kind::panel, want_all, kReady, kStart).answer == Answer::granted);
+    CHECK_FALSE(world.rules.mouse_button(0, true).to_holder);
+    CHECK_FALSE(world.press(kG, kVkG).to_holder);
+  }
+}
+
 TEST_CASE("a hotkey's release is told once, after its press, when nothing holds it any more (D521)") {
   World w;
   std::uint32_t menu = 0;

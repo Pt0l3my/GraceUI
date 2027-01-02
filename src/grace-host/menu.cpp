@@ -266,6 +266,7 @@ struct State {
   bool loaded = false;
   bool open = false;
   std::uint32_t generation = 0;
+  std::uint32_t closed = 0;  // the holder a key of the menu's has ended: what was pressed after it is nobody's (D557)
   std::uint32_t width = 0;
   std::uint32_t height = 0;
   std::uint64_t serial = 0;
@@ -1115,7 +1116,8 @@ void act(State& m, const grace::view::Action& action) {
       run(m, action.command, active_view(m).take_sender());
       break;
     case grace::view::Action::Kind::close:
-      input::close_holder(grace::input::Closed::released, m.generation);  // back from the rail (§5.3)
+      m.closed = m.generation;  // Esc from anywhere, or B on the rail (§5.3): nothing pressed since reaches the page
+      input::close_holder(grace::input::Closed::released, m.generation);
       break;
     case grace::view::Action::Kind::open_browser:
       browser::open();  // the top bar's button (D492)
@@ -1175,8 +1177,8 @@ void take_window(const MenuInput& in) {
 }
 
 void take(State& m, const MenuInput& in, bool& dirty) {
-  if (in.generation != m.generation) {
-    return;  // pressed for an earlier holder
+  if (in.generation != m.generation || in.generation == m.closed) {
+    return;  // pressed for an earlier holder, or after the Esc that ended this one
   }
   if (in.window != MenuInput::Window::none) {
     take_window(in);
@@ -1188,10 +1190,6 @@ void take(State& m, const MenuInput& in, bool& dirty) {
     return;  // a menu key's own character (Q, E, Enter): nothing to type it into, nothing to lay out again
   }
   const std::uint64_t edits_before = view.edit_serial();
-  if (!m.focus_shown) {
-    m.focus_shown = true;  // a key or the pad: the ring shows where they act (G42)
-    dirty = true;
-  }
   grace::view::Action action;
   if (in.captured != grace::input::kNoKey) {
     action = view.captured(grace::input::key_text(in.captured, in.modifiers));
@@ -1210,6 +1208,9 @@ void take(State& m, const MenuInput& in, bool& dirty) {
                                                          (in.modifiers & 2u) != 0, (in.modifiers & 1u) != 0});
   } else {
     action = view.input(grace::view::Input{in.key, in.shift != 0, in.pad, in.repeat});
+  }
+  if (action.kind != grace::view::Action::Kind::close) {
+    m.focus_shown = true;  // a key or the pad: the ring shows where they act (G42), not as the menu goes
   }
   // The last device used and the key hints' View toggle are the menu's, whichever space's view is drawn (D242).
   m.pad_mode = in.pad && in.captured == grace::input::kNoKey && in.character == 0 && !in.paste && in.edit == 0;
@@ -2656,7 +2657,7 @@ bool key_down(std::uint32_t vk, grace::input::Key code, bool shift, bool ctrl, b
     case VK_DOWN: key = Key::down; break;
     case VK_LEFT: key = Key::left; break;
     case VK_RIGHT: key = Key::right; break;
-    // Tab moves no focus in the menu (G41): the arrows, Enter and Esc do. Inside a field it finishes the entry (its
+    // Tab moves no focus in the menu (G41): the arrows, Enter and Backspace do. Inside a field it finishes the entry (its
     // edit keys, above); otherwise it does nothing here, and never reaches the game while the menu holds the keyboard.
     case VK_RETURN: key = Key::activate; break;
     case VK_SPACE:

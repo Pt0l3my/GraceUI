@@ -5301,6 +5301,41 @@ void run_menu(const std::wstring& dll) {
         still_setting.c_str(), still_out, still_in, still_after.alpha_milli,
         grace.setting("ui.menu.reduce_motion").c_str(), static_cast<unsigned long long>(fade_allocations), body_next,
         next_page.c_str(), body_back, whole_after_next, still_next_page.c_str(), still_body);
+
+  // A key pressed right after the Esc that closes the menu is nobody's: on a switch's row, Esc, Space and Enter in one
+  // burst, ten times over, leave the switch as it was (D557).
+  int burst_on_row = 0;
+  int burst_closed = 0;
+  std::string burst_setting = "false";
+  for (int round = 0; round < 10; ++round) {
+    press(window, VK_F5, kScanF5);
+    menu = menu_after(game, grace, grace.menu().lists);
+    if (std::string_view(menu.focused).starts_with("rail:")) {
+      press(window, VK_RIGHT, 0x4D);
+      menu = menu_after(game, grace, menu.lists);
+    }
+    for (int i = 0; i < 10 && std::strcmp(menu.focused, "setting:ui.menu.reduce_motion") != 0; ++i) {
+      press(window, VK_DOWN, 0x50);
+      menu = menu_after(game, grace, menu.lists);
+    }
+    burst_on_row += std::strcmp(menu.focused, "setting:ui.menu.reduce_motion") == 0 ? 1 : 0;
+    press(window, VK_ESCAPE, kScanEscape);
+    press(window, VK_SPACE, 0x39);
+    press(window, VK_RETURN, 0x1C);
+    for (int i = 0; i < 50 && grace.menu().open != 0; ++i) {
+      frames(game, 1);
+      Sleep(20);
+    }
+    burst_closed += grace.menu().open == 0 ? 1 : 0;
+    faded_out(game, grace);
+    if (const std::string now = grace.setting("ui.menu.reduce_motion"); now != "false") {
+      burst_setting = now;
+    }
+  }
+  check(burst_on_row == 10 && burst_closed == 10 && burst_setting == "false",
+        "menu: what is pressed right after Esc reaches nothing (D557)",
+        "of ten times, on the switch's row %d, closed %d; the switch %s", burst_on_row, burst_closed,
+        burst_setting.c_str());
   DeleteFileW(settings_file_of(dll).c_str());  // nothing kept for the next scenario (D179)
   check(grace.menu().off == 0 && grace.state().render_off == 0, "menu: still on", "no fault in the menu or the render "
         "path after every check");

@@ -51,7 +51,7 @@ void KeyboardLedger::filter(std::uint8_t (&state)[256], const Capture& capture, 
   }
   const KeyBits before = one.latest.load();
   one.latest.store(real);
-  reads_.fetch_add(1, std::memory_order_acq_rel);
+  one.down.store(real);
   const bool capturing = capture.withheld(want_keyboard);
   KeyBits arm;
   if (!capturing && arm_after_release(one.armed_for, capture, want_keyboard, real, before, now_ms, arm)) {
@@ -84,7 +84,7 @@ std::uint8_t MouseLedger::filter(MouseState& state, const Capture& capture, std:
     }
   }
   const std::uint8_t before = one.latest.exchange(real, std::memory_order_acq_rel);
-  reads_.fetch_add(1, std::memory_order_acq_rel);
+  one.down.store(real, std::memory_order_release);
   const bool capturing = capture.withheld(want_mouse);
   std::uint8_t arm = 0;
   if (!capturing && arm_after_release<std::uint8_t>(one.armed_for, capture, want_mouse, real, before, now_ms, arm)) {

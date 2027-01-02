@@ -385,7 +385,10 @@ TEST_CASE("back goes to the rail, and back again closes; the rail opens pages") 
   CHECK(a.page == "graceui.browser");
   CHECK(view.scope() == Scope::page);
   press(view, Key::back);
-  a = press(view, Key::back);
+  a = press(view, Key::back);  // Backspace goes up to the rail and no further (§5.3, D557)
+  CHECK(a.kind == Action::Kind::none);
+  CHECK(view.scope() == Scope::rail);
+  a = view.input(Input{Key::back, false, true});  // a pad's B closes from there
   CHECK(a.kind == Action::Kind::close);
 }
 
@@ -2318,6 +2321,15 @@ TEST_CASE("Esc closes the menu from wherever the focus is; what lies over the pa
   PageView pad = loaded("graceui", "graceui.menu");
   CHECK(pad.input(Input{Key::back, false, true}).kind == Action::Kind::none);
   CHECK(pad.scope() == Scope::rail);
+  // Backspace pressed so soon after the key that opened a field that it still comes as the menu's: the field's own.
+  press(view, Key::search);
+  type(view, "a");
+  CHECK(press(view, Key::back).kind == Action::Kind::none);
+  REQUIRE(view.editing());
+  CHECK(view.edit(EditInput{EditKey::leave}).kind == Action::Kind::close);  // emptied: nothing for Esc to put away first
+  press(view, Key::search);
+  CHECK(view.input(Input{Key::back, false, true}).kind == Action::Kind::none);  // and a pad's B leaves it
+  CHECK_FALSE(view.editing());
   // The Quick switches' list closes first.
   PageView quick = loaded("demo", "demo.behaviour");
   press(quick, Key::quick);

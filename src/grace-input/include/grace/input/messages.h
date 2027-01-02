@@ -48,7 +48,7 @@ struct Decision {
 
 class MessageRules {
  public:
-  constexpr MessageRules(Capture& capture, const KeyboardLedger& keyboard, const MouseLedger& mouse,
+  constexpr MessageRules(Capture& capture, KeyboardLedger& keyboard, MouseLedger& mouse,
                          Hotkeys* hotkeys = nullptr) noexcept
       : capture_(&capture), keyboard_(&keyboard), mouse_(&mouse), hotkeys_(hotkeys) {}
   MessageRules(const MessageRules&) = delete;
@@ -104,16 +104,12 @@ class MessageRules {
 
  private:
   Holder follow() noexcept;  // the holder now; a new one starts its own view of what is down
-  // What the game's newest read shows down, less what a message has said released since: such a read is older than the
-  // release, and no other release will come to say so (D515).
-  KeyBits read_down() noexcept;
-  std::uint8_t read_down_buttons() noexcept;
   bool hotkey_key(Key key, bool down, bool repeat, const Holder& holder, std::uint8_t modifiers,
                   Decision& decision) noexcept;
 
   Capture* capture_;
-  const KeyboardLedger* keyboard_;
-  const MouseLedger* mouse_;
+  KeyboardLedger* keyboard_;
+  MouseLedger* mouse_;
   Hotkeys* hotkeys_ = nullptr;
   KeyBits hotkey_down_;    // a hotkey's press, from its press to its release: never the game's
   std::atomic<Key> menu_key_{kF5};
@@ -125,14 +121,10 @@ class MessageRules {
   KeyBits captured_down_;  // pressed while a holder had input, not yet released: never the game's
   KeyBits holder_down_;    // pressed with the holder seeing it
   KeyBits holder_inert_;   // down when the holder took input, or the keyboard back: none of it its until released
-  KeyBits released_;       // released by message since the game's read numbered released_after_
-  std::uint32_t released_after_ = 0;
   std::uint8_t game_buttons_ = 0;
   std::uint8_t captured_buttons_ = 0;
   std::uint8_t holder_buttons_ = 0;
   std::uint8_t holder_inert_buttons_ = 0;
-  std::uint8_t released_buttons_ = 0;
-  std::uint32_t released_buttons_after_ = 0;
 };
 
 }  // namespace grace::input
