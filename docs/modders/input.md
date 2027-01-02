@@ -46,7 +46,8 @@ While a mod holds input, the menu key shows "‹Mod› has the controls" and ope
 **Asked again.** The mod that holds input may ask once more, for the same panel or another: it is granted, by the same
 holder. For another panel the holder takes what the new request names in `wants` (since GraceUI 0.2.203, for a mod built
 with minor 31 or later; before, the first request's wants stayed). For the same panel its wants stay as they are:
-`set_input_wants` changes those.
+`set_input_wants` changes those. The pointer is the arrow again for another panel, and a button held as the hold goes over
+starts nothing there and ends nothing (since 0.2.205, D553).
 
 ### The mouse alone
 
@@ -63,6 +64,10 @@ on, leaves everything else as it is without a holder (since GraceUI 0.2.203, D55
 The mouse is the panel's wholly: the game sees no click and no movement of it, so the camera stands still. Ask with
 `GRACEUI_INPUT_LOOK` too, and the player turns it with the right button held ([below](#the-camera-with-the-right-button)). A
 modal with the mouse alone is a holder as any other.
+
+Escape is the game's here, and opens its own menu, whose clicks would be your panel's: put the panel away, or let go of
+the mouse, when the game's menu opens, and ask again after it. GraceUI doesn't do it for you; it only refuses a new
+request meanwhile, where a provider reports the menu.
 
 ## The holder's pointer
 
@@ -455,7 +460,8 @@ GraceUI to open Steam's floating keyboard beside the field with `pad_keyboard(co
 - The keyboard types into the game's window as keys do, so the mod's field takes its characters as the holder's other
   key events.
 - A null keyboard closes the one GraceUI opened for the mod; GraceUI closes it itself when the mod's holder ends,
-  whatever ends it (invariant 7), and at the mod's disconnect.
+  whatever ends it (invariant 7), when the holder goes on without the keyboard (since 0.2.205, D553), and at the mod's
+  disconnect.
 - Steam shows it on a Steam Deck or in Big Picture only. `GRACEUI_UNAVAILABLE` means no keyboard to show here (Steam's
   library or its exports missing, Steam not started, or Steam declining), and GraceUI's log says which.
 - `GRACEUI_REFUSED` answers a mod that does not hold input with the keyboard, among the other checks in

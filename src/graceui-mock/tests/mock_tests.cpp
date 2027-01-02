@@ -1737,9 +1737,20 @@ TEST_CASE("the list the mouse reaches while another panel holds input (ABI 1.31,
   CHECK(api->set_pointer_list(me, list) == GRACEUI_OK);
   REQUIRE(request_input(me, box, GRACEUI_INPUT_EVENTS).answer == GRACEUI_INPUT_GRANTED);
   CHECK(graceui_mock_choose(list, GRACEUI_LIST_ROW, "mill") == 1);  // the mouse is still its
+  REQUIRE(api->set_pointer_shape(me, GRACEUI_POINTER_TEXT) == GRACEUI_OK);
   REQUIRE(api->show_panel(me, other) == GRACEUI_OK);
   REQUIRE(request_input(me, other, GRACEUI_INPUT_EVENTS).answer == GRACEUI_INPUT_GRANTED);
   CHECK(graceui_mock_choose(list, GRACEUI_LIST_ROW, "mill") == 0);  // the keyboard alone, as it asked
+  std::uint32_t shape = 9;
+  REQUIRE(graceui_mock_input_pointer(nullptr, &shape, nullptr, nullptr) == 1);
+  CHECK(shape == GRACEUI_POINTER_ARROW);  // the field's beam stays behind (D553)
+  // The list itself, with the mouse alone: a click is told, and no way back, which a key or the pad gives.
+  REQUIRE(request_input(me, list, GRACEUI_INPUT_EVENTS).answer == GRACEUI_INPUT_GRANTED);
+  REQUIRE(api->set_input_wants(me, GRACEUI_WANT_MOUSE) == GRACEUI_OK);
+  CHECK(graceui_mock_choose(list, GRACEUI_LIST_ROW, "mill") == 1);
+  CHECK(graceui_mock_choose(list, GRACEUI_LIST_BACK, nullptr) == 0);
+  REQUIRE(api->set_input_wants(me, GRACEUI_WANT_MOUSE | GRACEUI_WANT_PAD) == GRACEUI_OK);
+  CHECK(graceui_mock_choose(list, GRACEUI_LIST_BACK, nullptr) == 1);
   graceui_mock_reset();
   graceui_mock_set_minor(30);
   CHECK_FALSE(GRACEUI_API1_COVERS(graceui_mock_api(), set_pointer_list));

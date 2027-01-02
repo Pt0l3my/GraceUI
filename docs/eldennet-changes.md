@@ -4174,3 +4174,20 @@ The owner's wish from prealpha.25's round (your K1495.1; my GR245, GR248). Nothi
   log. Nothing is seen of it. The lines in `graceui.log` begin with "the depth trial". It hooks two functions, which your
   check against D102's list should know: `ID3D12Device::CreateDepthStencilView` and
   `ID3D12GraphicsCommandList::ResourceBarrier`. Not beside ERSS or ReShade.
+
+## 241. From the floating menu to the chat box with a button held (2027-01-02, D553; 0.2.205)
+
+Nothing for you to change; ABI 1.32 stays. An independent reading of D549 and D550 found six small faults, mended in
+GraceUI:
+
+- A button held or the scroll bar dragged as your hold goes from the floating menu to the chat box, or back, no longer
+  goes on in the one it began in, and the chat box hears of no button it never saw go down.
+- Steam's floating keyboard closes as your hold goes on without the keyboard, as it does when it ends. You need not close
+  it yourself.
+- The pointer is the arrow again as the hold goes to another panel. Set the beam again when your chat box's field is under
+  it, as you do at the start.
+- The row lit on the floating menu follows the pointer that rests while the player walks or the camera turns.
+- A button let go on a floating menu that you have just put away chooses nothing.
+
+One thing that stays yours: while the floating menu has the mouse alone, Escape opens the game's own menu. Put the floating
+menu away then, or its panel keeps the clicks.

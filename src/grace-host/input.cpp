@@ -1474,6 +1474,8 @@ bool set_pointer_shape(std::uint16_t owner, std::uint32_t shape) noexcept {
   return true;
 }
 
+void forget_pointer_shape() noexcept { g_pointer_shape.store(0, std::memory_order_relaxed); }
+
 bool cursor_confined() noexcept { return g_clipped.load(std::memory_order_acquire); }
 
 std::uint32_t pointer_shape(std::uint32_t generation) noexcept {

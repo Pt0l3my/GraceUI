@@ -110,12 +110,13 @@ void resolve() noexcept {
   g_exports.dismiss = reinterpret_cast<Dismiss>(reinterpret_cast<void*>(dismiss));
 }
 
-// Whether holder `generation` of `owner` (kMenu: GraceUI's menu) still holds input, active.
+// Whether holder `generation` of `owner` (kMenu: GraceUI's menu) still holds input, active, and the keyboard with it:
+// without, what Steam's keyboard types would reach the game.
 bool still_holds(std::uint32_t owner, std::uint32_t generation) noexcept {
   const grace::input::Holder holder = input::capture().holder();
   const bool menu = holder.kind == grace::input::Kind::menu;
   return holder.phase == grace::input::Phase::active && holder.generation == generation && holder.owner == owner &&
-         menu == (owner == kMenu);
+         menu == (owner == kMenu) && (menu || holder.takes(grace::input::want_keyboard));
 }
 
 // Under the lock: closes the keyboard GraceUI opened, whoever for.

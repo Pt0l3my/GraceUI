@@ -1063,8 +1063,11 @@ GraceUiStatus request_input(GraceUiConsumer consumer, std::uint32_t kind, std::u
       // same panel its wants stay as they are, set_input_wants' to change (D550).
       const std::uint64_t before = session::panel_of_holder(answer.holder.generation);
       session::set_input_panel(answer.holder.generation, panel);
-      if (before != 0 && before != panel && answer.holder.wants != wants && info.abi_minor >= 31) {
-        input::set_wants(static_cast<std::uint16_t>(owner), static_cast<std::uint8_t>(wants));
+      if (before != 0 && before != panel && info.abi_minor >= 31) {
+        if (answer.holder.wants != wants) {
+          input::set_wants(static_cast<std::uint16_t>(owner), static_cast<std::uint8_t>(wants));
+        }
+        input::forget_pointer_shape();  // a text field's beam is nothing to the panel it goes to
       }
       input::let_look(answer.holder.generation, look);
       try {

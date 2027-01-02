@@ -1393,6 +1393,7 @@ static GraceUiStatus mock_request_input(GraceUiConsumer consumer, const GraceUiI
         out.answer = GRACEUI_INPUT_GRANTED; /* asked again: it still holds it, for the panel it names now */
         if (g.holder_panel != request->panel && g.minor >= 31 && mod->abi_minor >= 31) {
           g.holder_wants = request->wants; /* another panel, with what this request names (D550) */
+          g.pointer_shape = GRACEUI_POINTER_ARROW;
         }
         g.holder_panel = request->panel;
         g.holder_events = g.holder_events || (flags & GRACEUI_INPUT_EVENTS) != 0;
@@ -2918,11 +2919,20 @@ static int pointed(uint64_t panel_id) {
          g.panels[panel_id - 1].shown && (g.holder_wants & GRACEUI_WANT_MOUSE) != 0;
 }
 
+/* Whether the list on `panel_id` could tell its mod `what`: its holder's, though never that it was gone back from while
+ * the holder has the mouse alone, without a key or a pad's button to go back with (D550); or one beside the holder's. */
+static int can_choose(uint64_t panel_id, uint32_t what) {
+  const int back = what == GRACEUI_LIST_BACK;
+  if (g.holder_panel == panel_id && g.holder_events) {
+    return !back || (g.holder_wants & (GRACEUI_WANT_KEYBOARD | GRACEUI_WANT_PAD)) != 0;
+  }
+  return !back && pointed(panel_id);
+}
+
 int graceui_mock_choose(uint64_t panel_id, uint32_t what, const char* id) {
   MockEvent* slot;
   if (panel_id == 0 || panel_id > g.panel_count || g.panels[panel_id - 1].list == NULL || g.holder == 0 ||
-      what < GRACEUI_LIST_ROW || what > GRACEUI_LIST_BACK ||
-      !((g.holder_panel == panel_id && g.holder_events) || (what != GRACEUI_LIST_BACK && pointed(panel_id)))) {
+      what < GRACEUI_LIST_ROW || what > GRACEUI_LIST_BACK || !can_choose(panel_id, what)) {
     return 0;
   }
   slot = queue_slot(g.holder);

@@ -185,6 +185,8 @@ grace::input::Holder set_wants(std::uint16_t owner, std::uint8_t wants) noexcept
 // The shape of `owner`'s holder's pointer (set_pointer_shape, D374), GRACEUI_POINTER_*: kept only while it holds the
 // mouse; each holder starts with the arrow. pointer_shape() answers holder `generation`'s.
 bool set_pointer_shape(std::uint16_t owner, std::uint32_t shape) noexcept;
+// The arrow again: the hold has gone to another of its mod's panels, whose pointer starts as any holder's does.
+void forget_pointer_shape() noexcept;
 bool cursor_confined() noexcept;  // whether GraceUI confines the cursor now (a holder of the mouse, G46 §3.5)
 std::uint32_t pointer_shape(std::uint32_t generation) noexcept;
 // The providers' claims changed (D78): the session's World holds them, combined, and was written first. Danger or

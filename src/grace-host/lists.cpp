@@ -49,6 +49,7 @@ constexpr std::int64_t kRepeatDelayMs = 400;
 constexpr std::int64_t kRepeatEveryMs = 80;
 constexpr std::uint32_t kPadLookMs = 16;
 constexpr std::uint32_t kSheetLookMs = 50;
+constexpr std::uint32_t kRestLookMs = 50;  // a screen in the world moves under a pointer that rests
 
 // What waits for a mod's poll.
 struct Said {
@@ -99,6 +100,7 @@ constinit std::atomic<bool> g_any_pointed{false};
 // Whose left button is down since a press the list took, and since one the holder kept: the holder's number, or 0.
 constinit std::atomic<std::uint32_t> g_list_press{0};
 constinit std::atomic<std::uint32_t> g_holder_press{0};
+constinit std::atomic<std::uint64_t> g_holder_pressed{0};  // ... and the panel the holder had then
 constinit std::atomic<bool> g_pointed_over{false};  // the pointer was on the list at the last event
 constexpr std::uint32_t kAway = 1;                  // in a mail's `why`: the pointer left the list, or something covers it
 
@@ -346,8 +348,11 @@ void pad_button(Own& o, const Held& held, std::uint32_t button, bool down) {
   }
 }
 
-// The pointer in the panel's own pixels, wherever the panel is.
+// The pointer in the panel's own pixels, wherever the panel is; false where it is hidden, or the camera doesn't see it.
 bool on_panel(const Held& held, float display_x, float display_y, float& x, float& y) noexcept {
+  if (!session::panels().shown(held.consumer, held.panel)) {
+    return false;  // a button let go on a list that its mod has just put away chooses nothing
+  }
   if (standing::stands(held.index, held.panel)) {
     return standing::to_panel(held.index, held.panel, display_x, display_y, x, y);
   }
@@ -388,6 +393,17 @@ void pointer_at(Own& o, const Held& held, const grace::input::Mail& mail) {
   shown.dirty = true;
 }
 
+// The pointer comes to the list by another road from now on, as its own holder's or beside another's: nothing half
+// pressed or dragged goes along, since the button's end comes by the old one or not at all.
+void comes_by(Shown& shown, bool own) noexcept {
+  if (own != shown.own) {
+    shown.own = own;
+    shown.rests = false;  // dark until the pointer moves again
+    shown.view.set_pointed(false);
+    shown.dirty = true;
+  }
+}
+
 void rest(Shown& shown, const grace::input::Mail& mail) noexcept {
   shown.rests = true;
   shown.rest_x = mail.x;
@@ -398,9 +414,12 @@ void pointer_to(Own& o, const Held& held, const grace::input::Mail& mail) {
   if (Shown& shown = o.shown[held.index]; shown.panel == held.panel) {
     if (walks(input::capture().holder())) {
       hold(shown);
-    } else if (!shown.view.pointed()) {
-      shown.view.set_held(false);
-      shown.view.set_pointed(true);
+    } else {
+      comes_by(shown, true);
+      if (!shown.view.pointed()) {
+        shown.view.set_held(false);
+        shown.view.set_pointed(true);
+      }
     }
     rest(shown, mail);
     pointer_at(o, held, mail);
@@ -433,6 +452,7 @@ void pointer_beside(Own& o, const grace::input::Mail& mail) {
   if (shown.panel != mail.panel) {
     return;  // its list is taken with the next look (take_asked)
   }
+  comes_by(shown, false);
   if (!shown.view.pointed()) {
     shown.view.set_pointed(true);
   }
@@ -446,7 +466,8 @@ void pointer_beside(Own& o, const grace::input::Mail& mail) {
   pointer_at(o, Held{mail.generation, index, mail.panel, shown.consumer, holder.owner, true, mail.order}, mail);
 }
 
-// The pointer rests while the list under it changes: what it lies on now. True if another row is lit than before.
+// The pointer rests while the list under it changes, or the screen it is on moves (the player walks, the camera turns):
+// what it lies on now. True if the list looks different for it.
 bool still_there(Shown& shown, std::uint32_t index) {
   if (!shown.rests) {
     return false;
@@ -454,11 +475,11 @@ bool still_there(Shown& shown, std::uint32_t index) {
   Pointer p{Pointer::Kind::move};
   const Held at{0, index, shown.panel, shown.consumer, 0, false};
   if (!on_panel(at, shown.rest_x, shown.rest_y, p.x, p.y)) {
-    return false;
+    p = Pointer{Pointer::Kind::leave};
   }
-  const std::string was(shown.view.focused());
+  const grace::view::ListView::Under was = shown.view.under();
   shown.view.pointer(p);
-  return shown.view.focused() != was;
+  return shown.view.under() != was;
 }
 
 void take_granted(Own& o) {
@@ -658,6 +679,7 @@ void serve_all() {
   const bool walked = holder != nullptr && walks(now);
   const std::uint64_t own_pointed =
       holder != nullptr && !walked && holder->generation == now.generation && now.holds() ? holder->panel : 0;
+  bool rests = false;
   for (std::uint32_t i = 0; i < kMaxPanels; ++i) {
     Shown& shown = o.shown[i];
     if (shown.panel == 0) {
@@ -669,12 +691,7 @@ void serve_all() {
       shown.dirty = true;
     }
     const bool alone = !held && (pointed == shown.panel || own_pointed == shown.panel);
-    if (const bool own = alone && own_pointed == shown.panel; own != shown.own) {
-      shown.own = own;
-      shown.rests = false;  // told by another road from now on: dark until the pointer moves again
-      shown.view.pointer(Pointer{Pointer::Kind::leave});
-      shown.dirty = true;
-    }
+    comes_by(shown, alone && own_pointed == shown.panel);
     shown.rests = shown.rests && alone;
     if (alone != shown.view.pointed()) {
       shown.view.set_pointed(alone);
@@ -692,6 +709,10 @@ void serve_all() {
       shown.view.set_pictures(pictures);
       shown.dirty = true;
     }
+    if (shown.rests && shown.stands) {
+      rests = true;
+      shown.dirty = still_there(shown, i) || shown.dirty;
+    }
     if (shown.dirty || changed) {
       lay_out(shown, i, look);
       if (still_there(shown, i)) {
@@ -700,7 +721,9 @@ void serve_all() {
       shown.dirty = false;
     }
   }
-  if (sheets::laid_out() && g_wait.load(std::memory_order_relaxed) == 0) {  // no list names an older sheet now
+  static_assert(kSheetLookMs == kRestLookMs);
+  const bool sheet = sheets::laid_out();  // asked in any case: no list names an older sheet now
+  if ((sheet || rests) && g_wait.load(std::memory_order_relaxed) == 0) {
     g_wait.store(kSheetLookMs, std::memory_order_relaxed);
   }
 }
@@ -793,9 +816,13 @@ bool pointer_took(const grace::input::Mail& mail) noexcept {
   };
   const bool left = mail.button_event != 0 && mail.button == GRACEUI_BUTTON_LEFT;
   if (left && mail.pressed == 0) {
-    g_holder_press.store(0, std::memory_order_relaxed);
+    const bool holders = g_holder_press.exchange(0, std::memory_order_relaxed) == mail.generation;
     if (g_list_press.exchange(0, std::memory_order_relaxed) != mail.generation) {
-      return false;
+      // Pressed on the holder's own list, and the mod has since taken its hold to another panel: GraceUI took the press
+      // for that list, so its end is no news to the mod either.
+      const std::uint64_t then = g_holder_pressed.load(std::memory_order_relaxed);
+      return holders && then != 0 && then != session::panel_of_holder(mail.generation) &&
+             has_list(static_cast<std::uint32_t>((then & 0xFFu) - 1), then);
     }
     if (panel != 0) {
       send(false);
@@ -807,6 +834,7 @@ bool pointer_took(const grace::input::Mail& mail) noexcept {
                     lies_on(holder, index, panel, mail.x, mail.y);
   if (mail.button_event != 0) {
     if (left && !over) {
+      g_holder_pressed.store(session::panel_of_holder(mail.generation), std::memory_order_relaxed);
       g_holder_press.store(mail.generation, std::memory_order_relaxed);
       g_list_press.store(0, std::memory_order_relaxed);  // whose release never came
     }

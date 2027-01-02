@@ -9642,6 +9642,17 @@ void run_holder_events(const std::wstring& dll) {
   const GraceUiStatus without_keyboard = table->pad_keyboard(mod.me, &keyboard);
   table->release_input(mod.me);
   poll_holder(table, mod.me);
+  // A holder that goes on without the keyboard (D553): the same, so the one it has open goes.
+  hold();
+  poll_holder(table, mod.me);
+  const GraceUiStatus before_drop = table->pad_keyboard(mod.me, &keyboard);
+  table->set_input_wants(mod.me, GRACEUI_WANT_MOUSE);
+  const std::array<LONG, 8> at_drop = closes_reach(4);
+  table->release_input(mod.me);
+  poll_holder(table, mod.me);
+  check(before_drop == GRACEUI_OK && at_drop[0] == 4 && at_drop[1] == 4,
+        "holder events: Steam's keyboard as the holder drops the keys", "%s; shown %ld, closed %ld", status_name(before_drop),
+        at_drop[0], at_drop[1]);
   check(no_steam == GRACEUI_UNAVAILABLE && shown == GRACEUI_OK && at_show[0] == 1 && at_show[2] == 0 &&
             at_show[3] == 210 && at_show[4] == 120 && at_show[5] == 200 && at_show[6] == 24 && at_show[7] == 1 &&
             not_holder == GRACEUI_REFUSED && bad_mode == GRACEUI_REFUSED && bad_size == GRACEUI_REFUSED &&
@@ -20045,6 +20056,120 @@ void run_pointer_list(const std::wstring& dll) {
             handed_on.focused[0] == '\0' && handed_on.held == 2,
         "pointer list: before the pointer moves", "begun on a row: \"%s\" lit; a click at once: %s; the chat box asks: \"%s\" lit",
         at_start.focused, first_click.c_str(), handed_on.focused);
+
+  // ... and nothing half done goes over with the hold (D553). The list has the mouse alone, its scroll bar is dragged, the
+  // chat box asks, and the button comes up there: the list doesn't go on scrolling, and the box hears of no button.
+  in_world = false;
+  table->set_panel_place(mod.me, stall, nullptr);
+  table->set_panel_list(mod.me, stall, many.c_str(), many.size());
+  const auto list_asks = [&] {
+    request.panel = stall;
+    request.wants = GRACEUI_WANT_MOUSE;
+    return hold();
+  };
+  const auto box_asks = [&] {
+    request.panel = box;
+    request.wants = GRACEUI_WANT_KEYBOARD | GRACEUI_WANT_MOUSE | GRACEUI_WANT_PAD;
+    return hold();
+  };
+  const bool list_has = list_asks();
+  wait(250);
+  float first_row[6] = {};
+  grace.get_list_box(stall, "w0", first_row);
+  const float bar_x = 60 + first_row[0] + first_row[2] + 4;  // the bar begins where the rows end
+  const float bar_y = first_row[5];
+  move(bar_x, bar_y);
+  heard();
+  button(true);
+  wait(60);
+  move(bar_x, bar_y + 60);
+  const float dragged_to = grace.standing(stall).scroll;
+  table->set_pointer_shape(mod.me, GRACEUI_POINTER_MOVE);
+  wait(40);
+  const std::uint32_t list_shape = grace.input().pointer_shape;
+  const bool box_has = box_asks();
+  wait(100);
+  const std::uint32_t box_shape = grace.input().pointer_shape;
+  move(bar_x, bar_y + 120);
+  button(false);
+  wait(80);
+  const std::string up_there = heard();
+  move(bar_x - 60, bar_y + 20);
+  const GraceUiTestStanding let_go_of = grace.standing(stall);
+  const std::string next_row = let_go_of.focused;
+  button(true);
+  button(false);
+  wait(80);
+  const std::string next_click = heard();
+  check(list_has && box_has && dragged_to > 20 && let_go_of.scroll == dragged_to && up_there == "nothing" &&
+            !next_row.empty() && next_click == "row " + next_row && list_shape == GRACEUI_POINTER_MOVE &&
+            box_shape == GRACEUI_POINTER_ARROW,
+        "pointer list: a drag as the chat box takes over",
+        "dragged %.0f px down, %.0f after the pointer went on; the box heard %s; the next click, on \"%s\": %s; the "
+        "pointer's shape %u, then %u (the arrow %u)",
+        dragged_to, let_go_of.scroll, up_there.c_str(), next_row.c_str(), next_click.c_str(), list_shape, box_shape,
+        GRACEUI_POINTER_ARROW);
+
+  // The other way: pressed beside the box, let go once the list has the mouse itself. And pressed beside the box, let go
+  // once its mod has put the list away.
+  table->set_panel_list(mod.me, stall, kWhichWay, sizeof kWhichWay - 1);
+  wait(200);
+  move_to("mill");
+  button(true);
+  wait(60);
+  const bool given = list_asks();
+  wait(100);
+  button(false);
+  wait(80);
+  const std::string half = heard();
+  const std::string whole = click("mill");
+  box_asks();
+  wait(100);
+  move_to("mill");
+  button(true);
+  wait(60);
+  table->hide_panel(mod.me, stall);
+  button(false);
+  wait(80);
+  const std::string hidden_then = heard();
+  table->show_panel(mod.me, stall);
+  wait(150);
+  const std::string shown_again = click("mill");
+  check(given && half == "nothing" && whole == "row mill" && hidden_then == "nothing" && shown_again == "row mill",
+        "pointer list: a press as the list takes over, and one on a list put away",
+        "let go as its own: %s, a whole click: %s; let go on the hidden list: %s, shown again: %s", half.c_str(), whole.c_str(),
+        hidden_then.c_str(), shown_again.c_str());
+
+  // A screen in the world moves under a pointer that rests: what is lit is what the pointer is on.
+  in_world = true;
+  orbit = 0;
+  wait(700);
+  list_asks();
+  wait(150);
+  move_to("ferry");
+  const GraceUiTestStanding at_rest = grace.standing(stall);
+  float rested_x = 0;
+  float rested_y = 0;
+  at("ferry", rested_x, rested_y);
+  for (int i = 0; i < 20; ++i) {
+    orbit = static_cast<float>(i + 1) * 1.5f;
+    wait(20);
+  }
+  wait(250);
+  const GraceUiTestStanding moved_on = grace.standing(stall);
+  const float* const c = moved_on.corners;
+  const bool off_it = rested_x < std::min({c[0], c[4]}) || rested_x > std::max({c[2], c[6]});
+  for (int i = 20; i > 0; --i) {
+    orbit = static_cast<float>(i - 1) * 1.5f;
+    wait(20);
+  }
+  wait(400);
+  const GraceUiTestStanding came_back = grace.standing(stall);
+  check(std::string(at_rest.focused) == "ferry" && moved_on.visible == 1 && off_it && moved_on.focused[0] == '\0' &&
+            std::string(came_back.focused) == "ferry",
+        "pointer list: the screen moves under a resting pointer",
+        "\"%s\" lit; the camera turned, the pointer at %.0f and the screen from %.0f to %.0f: \"%s\" lit; turned back: \"%s\"",
+        at_rest.focused, rested_x, std::min({c[0], c[4]}), std::max({c[2], c[6]}), moved_on.focused, came_back.focused);
 
   // 12. All of it in a game that gives the mouse's own motion, as raw input does, which moves the pointer in the frame and
   // not by the window's messages (D232): this game's way.

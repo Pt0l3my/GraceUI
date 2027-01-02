@@ -156,6 +156,15 @@ class ListView {
   std::string_view focused() const noexcept;  // the row that is lit
   bool scrolls() const noexcept { return rows_high_ > area_.h + 0.5f; }
   float scroll() const noexcept { return scroll_; }
+  // What the pointer has lit, and how far the rows are scrolled: with another of these it is to be laid out again.
+  struct Under {
+    std::size_t row = 0;
+    std::size_t tab = 0;
+    bool button = false;
+    float scroll = 0;
+    friend bool operator==(const Under&, const Under&) = default;
+  };
+  Under under() const noexcept { return {over_, over_tab_, over_button_, scroll_}; }
   std::optional<Rect> row_box(std::string_view id) const;  // as last laid out, where it can be seen
   std::optional<Rect> tab_box(std::string_view id) const;
   std::optional<Rect> button_box() const;  // the foot's button, while there is one (D541)
