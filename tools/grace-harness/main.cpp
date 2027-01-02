@@ -20151,8 +20151,10 @@ void run_pointer_list(const std::wstring& dll) {
   float rested_x = 0;
   float rested_y = 0;
   at("ferry", rested_x, rested_y);
+  // The camera turns the way that leaves the screen on the side seen best: the other way it changes sides after a second
+  // (kWorldBetterFor), which a slow machine takes to get there and back.
   for (int i = 0; i < 20; ++i) {
-    orbit = static_cast<float>(i + 1) * 1.5f;
+    orbit = static_cast<float>(i + 1) * -1.5f;
     wait(20);
   }
   wait(250);
@@ -20160,7 +20162,7 @@ void run_pointer_list(const std::wstring& dll) {
   const float* const c = moved_on.corners;
   const bool off_it = rested_x < std::min({c[0], c[4]}) || rested_x > std::max({c[2], c[6]});
   for (int i = 20; i > 0; --i) {
-    orbit = static_cast<float>(i - 1) * 1.5f;
+    orbit = static_cast<float>(i - 1) * -1.5f;
     wait(20);
   }
   wait(400);
@@ -20168,8 +20170,10 @@ void run_pointer_list(const std::wstring& dll) {
   check(std::string(at_rest.focused) == "ferry" && moved_on.visible == 1 && off_it && moved_on.focused[0] == '\0' &&
             std::string(came_back.focused) == "ferry",
         "pointer list: the screen moves under a resting pointer",
-        "\"%s\" lit; the camera turned, the pointer at %.0f and the screen from %.0f to %.0f: \"%s\" lit; turned back: \"%s\"",
-        at_rest.focused, rested_x, std::min({c[0], c[4]}), std::max({c[2], c[6]}), moved_on.focused, came_back.focused);
+        "\"%s\" lit, the screen from %.0f; the camera turned, the pointer at %.0f and the screen from %.0f to %.0f: \"%s\" "
+        "lit; turned back, from %.0f: \"%s\"",
+        at_rest.focused, at_rest.corners[0], rested_x, std::min({c[0], c[4]}), std::max({c[2], c[6]}), moved_on.focused,
+        came_back.corners[0], came_back.focused);
 
   // 12. All of it in a game that gives the mouse's own motion, as raw input does, which moves the pointer in the frame and
   // not by the window's messages (D232): this game's way.

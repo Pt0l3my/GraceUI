@@ -2833,6 +2833,10 @@ ol.doc__list {
   gap: var(--space-8);
 }
 
+.table__below .switch-wrap {
+  margin-right: 0;  /* no padding of a cell's own after it here: its target stays within the card */
+}
+
 .table__below .secret {
   display: contents;  /* its badge after the label, its field on a line of its own, its button with the row's own */
 }
