@@ -4232,6 +4232,5 @@ of a version.
   button held" and how many mice are read: a line worth looking for in the next round's log.
 - **Esc** (D557). It closes the menu at once, from any page of yours too, and Backspace goes a level up. Where your help or a
   page of yours says "Esc" for going back, say Backspace. Your own windows and lists keep Esc as they have it.
-- **G60** is open: whether GraceUI may read the game's depth picture. If the owner says yes, each place will need the near
-  and the far distance of the game's camera.
-
+- **G60** was answered the same day: GraceUI may read a few points of the game's depth picture at the end of a frame, as a
+  test. That comes with 0.2.207, and needs nothing of you but the player's rods, which each place has already.
