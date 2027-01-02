@@ -60,8 +60,9 @@ an `on_present` callback (its `x` and `y` are then 0). While it stands its ancho
 
 With ABI 1.32 (cap `world-front`, D551) a place also says what stands before the screen, the player's own character above
 all: up to `GRACEUI_FRONT_MAX` (16) rods with round ends, each from `a` to `b` in metres with its `radius` (0.01 to 2).
-The screen is then not drawn where a rod is nearer to the camera than it is, with an edge of some 3 cm that fades, so that
-it seems to stand behind the figure.
+The screen is then not drawn where a rod is nearer to the camera than it is, so that it seems to stand behind the figure.
+The edge is a pixel or two of the display, only to be smooth (some 3 cm before GraceUI 0.2.206, D559): what shows round the
+figure is what your rods are wider than the body. Take their radii a little too small rather than too large.
 
 ```c
 GraceUiCapsule body[14];
@@ -185,6 +186,11 @@ Enter press nothing for half a second: a second press was meant for the row that
 A row with `"press": false` can't be pressed now: the button is greyed while it is looked at, with the row's `why` beside
 it ("Too few runes" in a few words). Unlike `off`, it leaves the row as it looks. An older GraceUI passes both over: a
 click presses at once there, so weigh the press yourself when it comes.
+
+A row may have a word of its own for the button, where pressing it does something else than pressing the others: `"press":
+"Buy"` for the list, and `"press_word": "Buy in the shop"` on a row (up to 24 characters, since GraceUI 0.2.206, D555). The
+button says it while that row is looked at, and is as wide as the longest of them from the first. Where your next list changes
+the word while the player presses, the press is for neither. An older GraceUI passes it over and says the list's word.
 
 ### Only to look at
 

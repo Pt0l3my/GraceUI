@@ -1491,7 +1491,7 @@ std::uint32_t admitted_to_tap(GraceUiConsumer consumer, const char* slot, GraceU
 
 }  // namespace
 
-GraceUiStatus tap_list(GraceUiConsumer consumer, std::uint32_t action, std::uint32_t key,
+GraceUiStatus tap_list(GraceUiConsumer consumer, std::uint32_t action, std::uint32_t key, std::uint32_t where,
                        GraceUiTapAnswer& out) noexcept {
   GraceUiStatus status = GRACEUI_OK;
   const std::uint32_t owner = admitted_to_tap(consumer, "tap_list", status);
@@ -1499,13 +1499,18 @@ GraceUiStatus tap_list(GraceUiConsumer consumer, std::uint32_t action, std::uint
     return status;
   }
   const grace::input::Key place = key_of_virtual(key);
-  if (action < GRACEUI_TAP_UP || action > GRACEUI_TAP_TALK || !grace::input::tap_key(place) ||
-      place == input::menu_key()) {
-    refused("tap_list", "an action that is not up, down, choose or talk, or a key it may not be");
+  grace::abi::ConsumerInfo info;
+  const bool goods = where == GRACEUI_TAP_ON_GOODS && session::consumers().info_of(owner, info) && info.abi_minor >= 33;
+  const bool known = goods ? action >= GRACEUI_TAP_UP && action <= GRACEUI_TAP_NEXT_KIND && action != GRACEUI_TAP_TALK
+                           : where == GRACEUI_TAP_ON_LIST && action >= GRACEUI_TAP_UP && action <= GRACEUI_TAP_TALK;
+  if (!known || !grace::input::tap_key(place) || place == input::menu_key()) {
+    refused("tap_list", "an action that is not up, down, choose or talk (left, right, back and the kinds on a page of "
+                        "goods alone, and no talk there), or a key it may not be");
     return GRACEUI_REFUSED;
   }
   std::uint32_t serial = 0;
-  out.answer = static_cast<std::uint32_t>(taps::ask(owner, static_cast<grace::input::Tap>(action), place, serial));
+  out.answer =
+      static_cast<std::uint32_t>(taps::ask(owner, static_cast<grace::input::Tap>(action), place, goods, serial));
   out.ticket = out.answer == GRACEUI_TAP_TAKEN ? serial : 0u;
   return GRACEUI_OK;
 }

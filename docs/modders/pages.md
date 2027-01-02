@@ -169,10 +169,10 @@ says the map was shown long enough for your own rule; GraceUI keeps no record of
 
 **Pointer and keys.** Pointing at an item shows its tooltip and a click chooses it, in both views. On a map that is
 moving by keys, F (Ctrl+F stays search), or the right stick's press in game, goes to the item nearest the middle; the
-arrows step to the next the way they point, Enter shows its detail and Escape goes back to moving the map. In game,
-every mark is drawn with its layer's line icon and its glow, from sprites baked into the atlas at warm-up (0.2.89,
-D313), and a line as one stroke with its glow, thinned on screen and drawn coarser rather than torn when a map holds
-more than the menu can draw (0.2.92, D316).
+arrows step to the next the way they point, Enter shows its detail and Escape goes back to moving the map (in game
+Backspace, or a pad's B: Escape closes the menu there, D557). In game, every mark is drawn with its layer's line icon
+and its glow, from sprites baked into the atlas at warm-up (0.2.89, D313), and a line as one stroke with its glow,
+thinned on screen and drawn coarser rather than torn when a map holds more than the menu can draw (0.2.92, D316).
 
 ## `[[graph]]`
 
@@ -253,7 +253,7 @@ and a range narrows the play time; neither is sent to the space. The player's se
 the full look or a plain one, flat discs and lines, for a weaker PC.
 
 **In game** (0.2.132, D362) the same graph from the same data: Enter (A) explores it, ← → and ↑ ↓ (the d-pad) walk it,
-Enter opens, Esc (B) steps back, Q E (LB RB) turn, Shift+↑ ↓ and the right stick tilt, Page Up and Page Down (the
+Enter opens, Backspace (B) steps back, Q E (LB RB) turn, Shift+↑ ↓ and the right stick tilt, Page Up and Page Down (the
 triggers) zoom, R (X) shows it whole; the legend's kinds and the range's two ends are stops of their own. A graph far
 larger than the menu can draw is drawn coarser, its farthest nodes as discs, then left out, the focus and its links
 first.

@@ -27,6 +27,7 @@
 #include "session.h"
 #include "sheets.h"
 #include "standing.h"
+#include "taps.h"
 #include "wake.h"
 
 namespace grace::host::lists {
@@ -149,6 +150,7 @@ struct Own {
   std::vector<Held> held;  // the holders whose end has not come yet, the newest last
   Pad pad;
   Look look;
+  bool turning = false;  // the player turned the camera at the last look: no pointer on any list (D558)
   std::vector<grace::input::Key> hotkeys_down;  // the mods' hotkeys pressed while a list held the keyboard
 };
 
@@ -187,13 +189,17 @@ void say(const Held& to, std::uint32_t kind, std::uint32_t what, std::string id)
   wake::signal(to.owner);
 }
 
-void answer(const Held& held, ListAnswer&& given) {
+// What the list answers to the player's own key, button or click. `button`: it is one whose rows a button presses (D541).
+void answer(const Held& held, bool button, ListAnswer&& given) {
   std::uint32_t what = 0;
   switch (given.kind) {
     case ListAnswer::Kind::none: return;
     case ListAnswer::Kind::row: what = GRACEUI_LIST_ROW; break;
     case ListAnswer::Kind::tab: what = GRACEUI_LIST_TAB; break;
     case ListAnswer::Kind::back: what = GRACEUI_LIST_BACK; break;
+  }
+  if (given.kind == ListAnswer::Kind::row && button) {
+    taps::goods_pressed(held.consumer, held.generation);  // before its mod hears of it, which then asks for the taps (D556)
   }
   if (held.told) {
     say(held, GRACEUI_EVENT_LIST, what, std::move(given.id));
@@ -285,7 +291,7 @@ void input_to(Own& o, const Held& held, const Input& in) {
   }
   hold(shown);
   shown.view.set_now(input::now_ms());
-  answer(held, shown.view.input(in));
+  answer(held, !shown.view.body().press.empty(), shown.view.input(in));
   shown.dirty = true;
 }
 
@@ -373,7 +379,9 @@ bool on_panel(const Held& held, float display_x, float display_y, float& x, floa
 void pointer_at(Own& o, const Held& held, const grace::input::Mail& mail) {
   Shown& shown = o.shown[held.index];
   Pointer p;
-  if (!on_panel(held, mail.x, mail.y, p.x, p.y)) {
+  // While the player turns the camera the pointer is hidden: a button that comes up then chooses nothing (D558).
+  const bool hidden = mail.button_event != 0 && input::capture().looking();
+  if (hidden || !on_panel(held, mail.x, mail.y, p.x, p.y)) {
     p.x = p.y = -1;
   }
   const bool within = p.x >= 0 && p.y >= 0 && p.x < shown.width && p.y < shown.height;
@@ -389,7 +397,7 @@ void pointer_at(Own& o, const Held& held, const grace::input::Mail& mail) {
     p.kind = Pointer::Kind::move;
   }
   shown.view.set_now(input::now_ms());
-  answer(held, shown.view.pointer(p));
+  answer(held, !shown.view.body().press.empty(), shown.view.pointer(p));
   shown.dirty = true;
 }
 
@@ -475,7 +483,9 @@ bool still_there(Shown& shown, std::uint32_t index) {
   const Held at{0, index, shown.panel, shown.consumer, 0, false};
   float x = 0;
   float y = 0;
-  const bool on = on_panel(at, shown.rest_x, shown.rest_y, x, y);
+  // While the player turns the camera the pointer is hidden, and what comes by under it is nobody's choice; as the button
+  // comes up it counts again, from where it is (D558).
+  const bool on = !input::capture().looking() && on_panel(at, shown.rest_x, shown.rest_y, x, y);
   const grace::view::ListView::Under was = shown.view.under();
   shown.view.pointer_rests(on, x, y);
   return shown.view.under() != was;
@@ -669,8 +679,10 @@ void serve_all() {
   look.plain = menu::bake_plain();
   look.clear = menu::clear_theme();
   look.atlas = atlas::generation();
-  const bool changed = !(look == o.look);
+  const bool turning = input::capture().looking();  // the pointer goes, or comes back (still_there)
+  const bool changed = !(look == o.look) || turning != o.turning;
   o.look = look;
+  o.turning = turning;
   std::uint32_t pointed_at = 0;
   const grace::input::Holder now = input::capture().holder();
   const std::uint64_t pointed = beside(now, pointed_at);

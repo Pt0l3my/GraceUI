@@ -6,8 +6,10 @@
 // until it is released (the opening press, invariant 8). Every function here may run on any thread, two at once.
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <atomic>
+#include <cstddef>
 #include <cstdint>
 
 #include "grace/input/holder.h"
@@ -20,6 +22,79 @@ namespace grace::input {
 // the read before too (held through the close), or if the close was this recent, since the closing press may not have
 // been read yet (EST). The same window after a grant, or a device taken back, marks the opening press on a pad.
 inline constexpr std::int64_t kTransitionWindowMs = 250;
+
+// The devices of one kind, each by itself (D558): a game may read two mice, and another mod one beside the game's, and a
+// read of one says nothing of what is held on another. A device is a name here and is never used. Four at once: a fifth
+// takes the place of one not read for a second, or shares the last one's. `One` has `device` and `read_at`, and forget().
+template <class One>
+class PerDevice {
+ public:
+  static constexpr std::size_t kMost = 4;
+  static constexpr std::int64_t kSilentMs = 1000;
+  constexpr PerDevice() = default;
+
+  One& of(const void* device, std::int64_t now_ms) noexcept {
+    const void* const name = device != nullptr ? device : this;
+    for (One& one : ones_) {
+      const void* at = one.device.load(std::memory_order_acquire);
+      if (at == nullptr && one.device.compare_exchange_strong(at, name, std::memory_order_acq_rel)) {
+        at = name;
+      }
+      if (at == name) {
+        return read(one, now_ms);
+      }
+    }
+    for (One& one : ones_) {
+      const void* at = one.device.load(std::memory_order_acquire);
+      if (now_ms - one.read_at.load(std::memory_order_acquire) > kSilentMs &&
+          one.device.compare_exchange_strong(at, name, std::memory_order_acq_rel)) {
+        one.forget();
+        return read(one, now_ms);
+      }
+    }
+    return read(ones_.back(), now_ms);
+  }
+
+  // What `say` answers for each device that is still read, the newest read's a second ago or less, or-ed together.
+  template <class Bits, class Say>
+  Bits all(const Say& say) const noexcept {
+    std::int64_t newest = 0;
+    for (const One& one : ones_) {
+      newest = std::max(newest, one.read_at.load(std::memory_order_acquire));
+    }
+    Bits out{};
+    for (const One& one : ones_) {
+      if (one.device.load(std::memory_order_acquire) != nullptr &&
+          newest - one.read_at.load(std::memory_order_acquire) <= kSilentMs) {
+        out = static_cast<Bits>(out | say(one));
+      }
+    }
+    return out;
+  }
+
+  template <class Do>
+  void each(const Do& act) noexcept {
+    for (One& one : ones_) {
+      act(one);
+    }
+  }
+
+  std::uint32_t count() const noexcept {
+    std::uint32_t n = 0;
+    for (const One& one : ones_) {
+      n += one.device.load(std::memory_order_acquire) != nullptr ? 1u : 0u;
+    }
+    return n;
+  }
+
+ private:
+  static One& read(One& one, std::int64_t now_ms) noexcept {
+    one.read_at.store(now_ms, std::memory_order_release);
+    return one;
+  }
+
+  std::array<One, kMost> ones_{};
+};
 
 // DirectInput's keyboard as c_dfDIKeyboard lays it out: 256 bytes, bit 7 set while the key is down.
 class KeyboardLedger {
@@ -41,23 +116,48 @@ class KeyboardLedger {
   // close it made.
   static constexpr std::int64_t kShownForMs = 1000;
   void filter(std::uint8_t (&state)[256], const Capture& capture, const KeyBits& hidden, const KeyBits& fresh,
-              std::int64_t now_ms, const KeyBits& passing = KeyBits{}) noexcept;
+              std::int64_t now_ms, const KeyBits& passing = KeyBits{}, const void* device = nullptr) noexcept;
 
-  KeyBits latest() const noexcept { return latest_.load(); }   // the newest real state read
-  std::uint32_t reads() const noexcept { return reads_.load(std::memory_order_acquire); }  // reads so far, which wrap
-  KeyBits masked() const noexcept { return masked_.load(); }
+  // What the newest read of every keyboard shows down (PerDevice), less what a message has said released since: that read
+  // is older than the release, and no other release will come to say so (D515).
+  KeyBits down() const noexcept {
+    return ones_.all<KeyBits>([](const One& one) { return one.down.load(); });
+  }
+  // A message said that a key came up: no read so far says it is down; each keyboard's own next read counts again.
+  void came_up(Key key) noexcept {
+    KeyBits up;
+    up.set(key);
+    ones_.each([&](One& one) { one.down.and_with(~up); });
+  }
+  KeyBits masked() const noexcept {
+    return ones_.all<KeyBits>([](const One& one) { return one.masked.load(); });
+  }
   // Whether the game was shown a key of the player's held at its last read, if that was within kShownForMs.
   bool given(std::int64_t now_ms) const noexcept {
-    return now_ms - shown_at_.load(std::memory_order_acquire) <= kShownForMs && shown_.load().any();
+    return ones_.all<unsigned>([&](const One& one) {
+      return now_ms - one.read_at.load(std::memory_order_acquire) <= kShownForMs && one.shown.load().any() ? 1u : 0u;
+    }) != 0;
   }
 
  private:
-  AtomicKeyBits latest_;
-  std::atomic<std::uint32_t> reads_{0};
-  AtomicKeyBits masked_;
-  AtomicKeyBits shown_;  // the keys the game was shown held at the last read (D280)
-  std::atomic<std::int64_t> shown_at_{0};  // ... and when
-  std::atomic<std::uint64_t> armed_for_{0};  // the keyboard's release count the masks were last armed for
+  struct One {
+    std::atomic<const void*> device{nullptr};
+    std::atomic<std::int64_t> read_at{0};
+    AtomicKeyBits latest;  // the last read, whole
+    AtomicKeyBits down;    // and less what came up since by a message
+    AtomicKeyBits masked;
+    AtomicKeyBits shown;  // the keys the game was shown held at the last read (D280)
+    std::atomic<std::int64_t> shown_at{0};  // ... and when
+    std::atomic<std::uint64_t> armed_for{0};  // the keyboard's release count the masks were last armed for
+    void forget() noexcept {
+      latest.store(KeyBits{});
+      down.store(KeyBits{});
+      masked.store(KeyBits{});
+      shown.store(KeyBits{});
+      armed_for.store(0, std::memory_order_release);
+    }
+  };
+  PerDevice<One> ones_;
 };
 
 // DirectInput's mouse as c_dfDIMouse or c_dfDIMouse2 lays it out: relative axes and 4 or 8 buttons.
@@ -77,20 +177,41 @@ class MouseLedger {
 
   // While a holder takes the mouse: no movement, wheel or button; or the movement alone, while the player turns the camera
   // under it (Capture::looking, D540). After it ends or drops the mouse, a button held then stays hidden until it is
-  // released; movement reaches the game at once.
-  void filter(MouseState& state, const Capture& capture, std::int64_t now_ms) noexcept;
+  // released; movement reaches the game at once. Each mouse by itself (PerDevice). Answers the buttons that this read
+  // found held as the holder let go, hidden from now on.
+  std::uint8_t filter(MouseState& state, const Capture& capture, std::int64_t now_ms,
+                      const void* device = nullptr) noexcept;
 
-  std::uint8_t latest() const noexcept { return latest_.load(std::memory_order_acquire); }  // buttons, one bit each
-  std::uint32_t reads() const noexcept { return reads_.load(std::memory_order_acquire); }
-  std::uint8_t masked() const noexcept { return masked_.load(std::memory_order_acquire); }
-  std::uint8_t given() const noexcept { return given_.load(std::memory_order_acquire); }  // what the game last saw down
+  // The buttons down at the newest read of every mouse, one bit each, less what a message has said came up since (D515).
+  std::uint8_t down() const noexcept { return all(&One::down); }
+  void came_up(std::uint8_t buttons) noexcept {
+    ones_.each([&](One& one) { one.down.fetch_and(static_cast<std::uint8_t>(~buttons), std::memory_order_acq_rel); });
+  }
+  std::uint8_t masked() const noexcept { return all(&One::masked); }
+  std::uint8_t given() const noexcept { return all(&One::given); }  // what the game last saw down
+  std::uint32_t devices() const noexcept { return ones_.count(); }  // the mice read so far, four at most
 
  private:
-  std::atomic<std::uint8_t> given_{0};
-  std::atomic<std::uint8_t> latest_{0};
-  std::atomic<std::uint32_t> reads_{0};
-  std::atomic<std::uint8_t> masked_{0};
-  std::atomic<std::uint64_t> armed_for_{0};
+  struct One {
+    std::atomic<const void*> device{nullptr};
+    std::atomic<std::int64_t> read_at{0};
+    std::atomic<std::uint8_t> given{0};
+    std::atomic<std::uint8_t> latest{0};  // the last read, whole
+    std::atomic<std::uint8_t> down{0};    // and less what came up since by a message
+    std::atomic<std::uint8_t> masked{0};
+    std::atomic<std::uint64_t> armed_for{0};
+    void forget() noexcept {
+      given.store(0, std::memory_order_release);
+      latest.store(0, std::memory_order_release);
+      down.store(0, std::memory_order_release);
+      masked.store(0, std::memory_order_release);
+      armed_for.store(0, std::memory_order_release);
+    }
+  };
+  std::uint8_t all(std::atomic<std::uint8_t> One::*what) const noexcept {
+    return ones_.all<std::uint8_t>([what](const One& one) { return (one.*what).load(std::memory_order_acquire); });
+  }
+  PerDevice<One> ones_;
 };
 
 // XINPUT_GAMEPAD's fields.

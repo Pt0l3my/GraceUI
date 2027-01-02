@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
-// front.h (D551): what stands before a screen in the world. Its outline on the display is the figure's own, with a soft
-// edge of a few centimetres; only what is nearer than the screen counts; it glides with the camera; the screen takes the
+// front.h (D551): what stands before a screen in the world. Its outline on the display is the figure's own, with an edge
+// of a pixel or two (D559); only what is nearer than the screen counts; it glides with the camera; the screen takes the
 // side it covers less; numbers stay numbers whatever it does; and nothing is allocated.
 #include <doctest/doctest.h>
 
@@ -102,7 +102,7 @@ TEST_CASE("the screen's own depth runs evenly over the display, as 1 by it (D551
   }
 }
 
-TEST_CASE("the figure's outline is left free of the screen, with a soft edge (D551)") {
+TEST_CASE("the figure's outline is left free of the screen, and nothing beside it (D551, D559)") {
   for (const bool left_handed : {true, false}) {
     CAPTURE(left_handed);
     WorldPlace p = talk(0, left_handed);
@@ -118,14 +118,13 @@ TEST_CASE("the figure's outline is left free of the screen, with a soft edge (D5
     const float lens = kHigh / 2 / std::tan(p.fov_y / 2);
     const Seen chest = look(s, Vec3{middle.x, 1.2f, middle.z - 1});
     const float radius = 0.25f * lens / chest.depth;
-    const float edge = kFrontEdge * lens / chest.depth;
     CHECK(left_of_it(f, chest.x, chest.y) == 0);
     CHECK(left_of_it(f, chest.x + radius - 1, chest.y) < 0.02f);
-    const float half = left_of_it(f, chest.x + radius + edge / 2, chest.y);
+    const float half = left_of_it(f, chest.x + radius, chest.y);  // on the outline itself, to smooth it
     CHECK(half > 0.3f);
     CHECK(half < 0.7f);
-    CHECK(left_of_it(f, chest.x + radius + edge + 2, chest.y) == 1);
-    CHECK(left_of_it(f, chest.x - radius - edge - 2, chest.y) == 1);
+    CHECK(left_of_it(f, chest.x + radius + 1, chest.y) == 1);  // and whole a pixel past it, near and far alike
+    CHECK(left_of_it(f, chest.x - radius - 1, chest.y) == 1);
     const Seen head = look(s, Vec3{middle.x, 1.6f, middle.z - 1});
     CHECK(left_of_it(f, head.x, head.y) == 0);
     CHECK(left_of_it(f, head.x + 0.22f * lens / head.depth, head.y) == 1);  // the head is narrower than the trunk

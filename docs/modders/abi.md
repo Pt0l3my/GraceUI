@@ -155,6 +155,7 @@ mod relies on a feature only if `has_cap` names it, never on GraceUI's version, 
 | `input-look` | `GRACEUI_INPUT_LOOK`, `GRACEUI_EVENT_LOOK` (D540) | 1.30 |
 | `list-press` | A list's `"press"`, its button (D541) | 1.30 |
 | `tap-talk` | `GRACEUI_TAP_TALK` (D542); named by a mod that would press it | 1.30 |
+| `tap-goods` | `GRACEUI_TAP_ON_GOODS`, `GRACEUI_TAP_LEFT`, `_RIGHT`, `_BACK`, `_PREVIOUS_KIND` and `_NEXT_KIND` (D556); named by a mod that would press them | 1.33 |
 | `list-apart` | A grid's row with `"apart"`, which begins a sort (D547) | 1.31 |
 | `face-sizes` | `GRACEUI_FACE_SMALLER`, `GRACEUI_FACE_SMALLER_OF` (D548) | 1.31 |
 | `pointer-list` | `set_pointer_list` (D549) | 1.31 |
@@ -394,7 +395,8 @@ Since ABI 1.29 (cap `list-taps`, D530); the rules are in
 [Input and focus](input.md#the-games-own-list-answered-for-the-player).
 
 - **`tap_list(consumer, &tap, &answer)`**: one tap of one key, up, down, choose or (1.30, cap `tap-talk`) talk, for a mod
-  the player has allowed it. `GRACEUI_OK` with the answer, taken or why not; `GRACEUI_REFUSED` for another action, a key it may
+  the player has allowed it; with `where` at `GRACEUI_TAP_ON_GOODS` (1.33, cap `tap-goods`, D556) on a page of goods, left,
+  right, back and from kind to kind too, by the player's own press. `GRACEUI_OK` with the answer, taken or why not; `GRACEUI_REFUSED` for another action, a key it may
   not be (Escape, a modifier, a Windows key, a function key, Print Screen, GraceUI's menu key) or a mod built before 1.29.
 - **`hold_back_player(consumer, &answer)`**: the player's input kept from the game for the choice. Statuses as above.
 

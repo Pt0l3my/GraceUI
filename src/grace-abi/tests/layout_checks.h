@@ -329,7 +329,7 @@ GU_SIZE(GraceUiListTap, 16); /* ABI 1.29 (D530) */
 GU_AT(GraceUiListTap, size, 0);
 GU_AT(GraceUiListTap, action, 4);
 GU_AT(GraceUiListTap, key, 8);
-GU_AT(GraceUiListTap, reserved, 12);
+GU_AT(GraceUiListTap, where, 12); /* a reserved word before ABI 1.33 (D556) */
 
 GU_SIZE(GraceUiTapAnswer, 16);
 GU_AT(GraceUiTapAnswer, size, 0);
@@ -476,7 +476,7 @@ GU_AT(GraceUiPresentHook, user, 24);
  * list's event and a hotkey's release (G54); 1.28 set_list_pictures, the 42nd (G55); 1.29 tap_list and
  * hold_back_player, the 43rd and 44th, and a tap's end in GraceUiEvent (G56); 1.31 set_pointer_list, the 45th (D549); 1.32
  * what stands before a screen, in GraceUiPlace, with its cap and no new slot (D551). */
-GU_ASSERT(GRACEUI_ABI_MAJOR == 1u && GRACEUI_ABI1_MINOR == 32u, "ABI 1.32");
+GU_ASSERT(GRACEUI_ABI_MAJOR == 1u && GRACEUI_ABI1_MINOR == 33u, "ABI 1.33");
 GU_ASSERT(GRACEUI_TAP_TALK == 4u && GRACEUI_INPUT_LOOK == 4u && GRACEUI_EVENT_LOOK == 19u, "the 1.30 values");
 GU_ASSERT(GRACEUI_TAP_UP == 1u && GRACEUI_TAP_DOWN == 2u && GRACEUI_TAP_CHOOSE == 3u && GRACEUI_TAP_TAKEN == 0u &&
               GRACEUI_TAP_NOT_ALLOWED == 1u && GRACEUI_TAP_INPUT_HELD == 2u && GRACEUI_TAP_PLAYER == 3u &&

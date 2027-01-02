@@ -60,6 +60,7 @@ inline constexpr std::uint32_t kOwnKeyMenu = 3;      // why the menu did not ope
 inline constexpr std::uint32_t kOwnKeyPort = 4;      // the browser view waiting for its port, then served (D403)
 inline constexpr std::uint32_t kOwnKeyBrowser = 5;   // the browser could not be opened from the menu (D492)
 inline constexpr std::uint32_t kOwnKeyTaps = 6;      // a mod would answer the game's lists, not allowed yet (D530)
+inline constexpr std::uint32_t kOwnKeyGoods = 7;     // ... or buy and sell for the player (D556)
 inline constexpr std::uint32_t kControlsNoticeMs = 2000;  // as long as the player's exit waits for the second press
 void own_notice(std::uint32_t key, std::uint32_t tone, const char* format, ...) noexcept
 #if defined(__GNUC__) || defined(__clang__)

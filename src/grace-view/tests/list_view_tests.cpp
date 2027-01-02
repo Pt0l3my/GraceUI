@@ -1344,6 +1344,67 @@ TEST_CASE("a list with a button: a click looks, the button, Enter and a second c
   }
 }
 
+TEST_CASE("the button says what pressing the row looked at does, in a row's own words where it has some (D555)") {
+  for (const bool grid : {false, true}) {
+    CAPTURE(grid);
+    const std::string json = std::string(R"({"title": "Wares", "press": "Buy",)") + (grid ? R"("layout": "grid",)" : "") +
+                             R"("rows": [{"id": "jar", "label": "Jar"},
+                                {"id": "bell", "label": "Bell", "press_word": "Buy in the shop"},
+                                {"id": "horn", "label": "Horn", "press": false, "press_word": "Sell one", "why": "Worn"}]})";
+    ListView view;
+    view.set(body(json));
+    view.set_held(true);
+    CHECK(says(laid(view), "Buy"));
+    const Rect first = *view.button_box();
+    press(view, grid ? Key::right : Key::down);
+    DisplayList list = laid(view);
+    CHECK(says(list, "Buy in the shop"));
+    CHECK_FALSE(says(list, "Buy"));
+    CHECK(view.button_box()->w == first.w);  // it stays where it is, as wide as the longest of them
+    press(view, grid ? Key::right : Key::down);
+    list = laid(view);
+    CHECK(says(list, "Sell one"));
+    CHECK(says(list, "Worn"));
+    CHECK(view.button_box()->x == first.x);
+    CHECK(view.button_box()->w == first.w);
+    CHECK(press(view, Key::activate).kind == Kind::none);
+  }
+  // Another word under the finger: the press that comes up was none of what the button says now, and neither is one in the
+  // same moment.
+  ListView view;
+  view.set_now(1000);
+  const auto one = [](const char* word) {
+    return body(std::string(R"({"title": "Wares", "press": "Buy", "rows": [{"id": "jar", "label": "Jar", "press_word": ")") +
+                word + R"("}, {"id": "bell", "label": "Bell"}]})");
+  };
+  view.set(one("Buy in the shop"));
+  view.set_held(true);
+  laid(view);
+  const Rect at = *view.button_box();
+  view.pointer(Pointer{Pointer::Kind::press, at.x + 5, at.y + 5});
+  view.set(one("Buy"));
+  laid(view);
+  CHECK(view.pointer(Pointer{Pointer::Kind::release, at.x + 5, at.y + 5}).kind == Kind::none);
+  CHECK(press(view, Key::activate).kind == Kind::none);
+  view.set_now(1600);
+  CHECK(press(view, Key::activate).kind == Kind::row);
+  const Rect jar = *view.row_box("jar");
+  click(view, jar);  // a look, and the second click begun before the word changed
+  view.pointer(Pointer{Pointer::Kind::press, jar.x + 20, jar.y + 5});
+  view.set(one("Sell one"));
+  laid(view);
+  CHECK(view.pointer(Pointer{Pointer::Kind::release, jar.x + 20, jar.y + 5}).kind == Kind::none);
+  // The same word again, and a new price, let a press go on.
+  view.set_now(3000);
+  view.pointer(Pointer{Pointer::Kind::press, at.x + 5, at.y + 5});
+  view.set(one("Sell one"));
+  laid(view);
+  CHECK(view.pointer(Pointer{Pointer::Kind::release, at.x + 5, at.y + 5}).kind == Kind::row);
+  CHECK(refused(R"({"title": "A", "press": "Buy", "rows": [{"id": "a", "label": "A", "press_word": 3}]})") != "");
+  CHECK(refused(R"({"title": "A", "press": "Buy", "rows": [{"id": "a", "label": "A",
+    "press_word": "Twenty-five characters or so"}]})") == "rows[0].press_word: longer than 24 characters");
+}
+
 TEST_CASE("the button's words: the key's cap, and why not beside it, within the panel at every size (D541)") {
   for (const bool grid : {false, true}) {
     for (const float scale : {0.75f, 1.0f, 1.5f, 3.0f}) {

@@ -397,6 +397,7 @@ every ask is answered `GRACEUI_TAP_NOT_ALLOWED`, and at the first of them GraceU
 | `GRACEUI_TAP_NOT_HELD_BACK` | The choice or the talk, while a key of the player's could reach the game |
 | `GRACEUI_TAP_TOO_MANY` | 40 taps within 10 s, or held back within the last half second |
 | `GRACEUI_TAP_NOT_NOW` | Danger, a loading screen, the game's window not in front, or GraceUI not drawing |
+| `GRACEUI_TAP_NO_PRESS` | On a page of goods (below): the player has not pressed your button, or what the press went for is over |
 
 A tap ends by itself: the game reads the key down twice at least and for 50 ms, then up, whatever the mod does meanwhile.
 `GRACEUI_EVENT_TAP` tells its `ticket` and `tap_end` once: `GRACEUI_TAP_END_GIVEN`; `_PLAYER`, the player pressed something,
@@ -424,12 +425,37 @@ is offered: look first that one is, and with whom, and that no window of a talk 
 
 **What GraceUI can't see, and you must:** which list is up, which line is lit, and that nothing has changed since you
 looked. So look before each tap and after it; give up when a line is not where it should be; and within the holding back,
-look once more before you choose. Never tap on a page of goods, where the choice buys. A pad that the game doesn't read
+look once more before you choose. Never tap on a page of goods, where the choice buys, but as the next part has it. A pad that the game doesn't read
 through XInput is neither seen nor held back, nor is a pointer that rests on a line. And what is held back is what the
 game's window is told and what DirectInput and XInput read: a game that asks Windows itself which keys are down
 (`GetKeyState`, `GetAsyncKeyState`) still sees the player's.
 
-Each tap is a line in GraceUI's log: whose, which of the three, and how it ended.
+Each tap is a line in GraceUI's log: whose, which, and how it ended.
+
+### Buying and selling for the player
+
+With ABI 1.33 (cap `tap-goods`, GraceUI 0.2.206, D556) one press of your "Buy" can do the whole of it in the game's own shop:
+the way to the good, the choice, the box that says one piece, and out again. A choice there spends something that doesn't come
+back, so more stands before it:
+
+- **Say where the tap is for.** `GraceUiListTap`'s `where` is `GRACEUI_TAP_ON_GOODS` for a page of goods, a shop's or the
+  player's own. `GRACEUI_TAP_LEFT`, `_RIGHT`, `_BACK`, and `_PREVIOUS_KIND` and `_NEXT_KIND` for a page that shows one kind of
+  goods at a time, are for such a page alone, and `GRACEUI_TAP_TALK` never is. Back goes by the choice's rules, with the
+  player held back; the others move the light and need none of that. The way
+  into the page, the talk and the entry in the game's list, goes unmarked as above.
+- **The player allows it by itself**, on Installed mods under "Buying and selling": name `tap-goods` among your `caps`. What
+  they said of lists and talks counts for nothing here.
+- **The player presses first.** The button of a list GraceUI draws for you ([A button](world.md#a-button)), pressed by key,
+  pad or mouse, opens it, as GraceUI itself sees it: you have nothing to call. From there your marked taps are taken for 30
+  seconds, and two of them may choose, the good and the box. One press, one piece.
+- **Whatever ends one tap early ends them all**, and so does anything of the player's that reaches the game, danger or a
+  load. From then on the answer is `GRACEUI_TAP_NO_PRESS`, until they press your button again. The game's page stays open, and
+  the player goes on by hand: say so in a word.
+
+GraceUI can't see that the lit good is the one the player meant. Choose only when the game itself says so, by its own number
+for it and never by its place, and by two looks that agree. Look at what the player has before and after, and say nothing was
+bought only where you know it. Leave any question the game asks to them. Press back once, and only on a look that shows the
+page; its key may not be Escape, which opens the game's own menu.
 
 ## Danger
 

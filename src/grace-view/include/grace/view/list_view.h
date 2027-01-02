@@ -44,6 +44,7 @@ struct ListRow {
   bool off = false;     // shown faint, and pressed for nothing
   std::string why;      // with off: the reason, in the note's place; with press false: beside the button
   bool press = true;    // false: looked at as any other, and not pressed (D541)
+  std::string press_word;  // what pressing this one does, on the list's button while it is looked at; empty: the list's
   bool marked = false;  // the one being talked about: gold, wherever the focus is
   bool dear = false;    // its value is more than the player has: in red
   // Of a grid (D524): its picture's number in the sheet, and what its foot says of it beside its note.
@@ -212,6 +213,7 @@ class ListView {
   // then none for this one (D546).
   bool settling() const noexcept { return !body_.press.empty() && now_ < settled_; }
   bool may_press(std::size_t row) const noexcept;
+  std::string_view press_word(std::size_t row) const noexcept;  // on the button while `row` is looked at; npos: none is
   ListAnswer press(std::size_t row) const;
 
   static constexpr std::size_t npos = static_cast<std::size_t>(-1);

@@ -1252,7 +1252,7 @@ GraceUiStatus tap_list(GraceUiConsumer consumer, const GraceUiListTap* tap, Grac
       return refused_argument(consumer, "tap_list", "a tap or an answer that is null or below its first size");
     }
     GraceUiTapAnswer out{};
-    const GraceUiStatus status = grace::host::abi1::tap_list(consumer, in.action, in.key, out);
+    const GraceUiStatus status = grace::host::abi1::tap_list(consumer, in.action, in.key, in.where, out);
     if (status == GRACEUI_OK) {
       write_out(answer, answer_size, out);
     }

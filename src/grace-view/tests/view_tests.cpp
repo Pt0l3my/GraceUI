@@ -13,6 +13,7 @@
 #include <memory>
 #include <optional>
 #include <random>
+#include <set>
 #include <sstream>
 #include <string>
 #include <tuple>
@@ -141,7 +142,7 @@ TEST_CASE("pad mode: the key hints as the pad's buttons after the pad, the keybo
   };
   const std::string keyboard = laid();
   CHECK_FALSE(view.pad_mode());  // a view starts as a keyboard player sees it (grace-dev's dumps)
-  CHECK(view.footer() == "← →  Change    Shift+← →  By ten    Enter  Type    R  Reset    Esc  Back");
+  CHECK(view.footer() == "← →  Change    Shift+← →  By ten    Enter  Type    R  Reset    Esc  Close menu    Backspace  Back");
   const std::string focus = view.focused();
   // The pad: the same hints with its buttons (the D-pad's cross, X, B), Shift's ten steps left out, focus where it was.
   view.input(Input{Key::down, false, true});
@@ -163,13 +164,13 @@ TEST_CASE("pad mode: the key hints as the pad's buttons after the pad, the keybo
   view.input(Input{Key::up});
   laid();
   CHECK_FALSE(view.pad_mode());
-  CHECK(view.footer() == "← →  Change    Shift+← →  By ten    Enter  Type    R  Reset    Esc  Back");
+  CHECK(view.footer() == "← →  Change    Shift+← →  By ten    Enter  Type    R  Reset    Esc  Close menu    Backspace  Back");
   view.input(Input{Key::down, false, true});
   view.input(Input{Key::up, false, true});
   view.pointer(Pointer{Pointer::Kind::move, 5, 5});
   laid();
   CHECK_FALSE(view.pad_mode());
-  CHECK(view.footer() == "← →  Change    Shift+← →  By ten    Enter  Type    R  Reset    Esc  Back");
+  CHECK(view.footer() == "← →  Change    Shift+← →  By ten    Enter  Type    R  Reset    Esc  Close menu    Backspace  Back");
   view.set_pad_mode(true);
   laid();
   CHECK(view.footer() == "D-pad ← →  Change    X  Reset    B  Back");
@@ -188,7 +189,7 @@ TEST_CASE("View hides and shows the key hints, and the right stick scrolls the p
   };
   const std::string shown = laid(1080);
   CHECK(view.hints_shown());
-  CHECK(view.footer().find("Esc  Back") != std::string::npos);
+  CHECK(view.footer().find("Esc  Close menu    Backspace  Back") != std::string::npos);
   CHECK(shown.find("\"Back\"") != std::string::npos);  // drawn: its label beside Esc's key cap (D246)
   view.input(Input{Key::toggle_hints, false, true});
   const std::string hidden = laid(1080);
@@ -281,8 +282,8 @@ TEST_CASE("the keyboard's hints as key caps: each key in a cap on ground.well, i
   DisplayList list;
   view.layout(Viewport{1920, 1080, 1.25f}, test::fonts(), list);
   const std::string dump = list.dump();
-  CHECK(view.footer() == "← →  Change    Shift+← →  By ten    Enter  Type    R  Reset    Esc  Back");
-  // Five caps, each a fill on ground.well under an edge border, with its keys in the mono face; arrows drawn (D247).
+  CHECK(view.footer() == "← →  Change    Shift+← →  By ten    Enter  Type    R  Reset    Esc  Close menu    Backspace  Back");
+  // Six caps, each a fill on ground.well under an edge border, with its keys in the mono face; arrows drawn (D247).
   for (const char* keys : {"\"Shift+\"", "\"Enter\"", "\"R\"", "\"Esc\""}) {
     CHECK(dump.find(keys) != std::string::npos);
   }
@@ -384,7 +385,10 @@ TEST_CASE("back goes to the rail, and back again closes; the rail opens pages") 
   CHECK(a.page == "graceui.browser");
   CHECK(view.scope() == Scope::page);
   press(view, Key::back);
-  a = press(view, Key::back);
+  a = press(view, Key::back);  // Backspace goes up to the rail and no further (§5.3, D557)
+  CHECK(a.kind == Action::Kind::none);
+  CHECK(view.scope() == Scope::rail);
+  a = view.input(Input{Key::back, false, true});  // a pad's B closes from there
   CHECK(a.kind == Action::Kind::close);
 }
 
@@ -2183,7 +2187,7 @@ TEST_CASE("a slider's typed entry in game: Enter from the keyboard, Enter sets, 
   REQUIRE(move_to(view, "setting:ui.scale"));
   DisplayList list;
   view.layout(Viewport{}, test::fonts(), list);
-  CHECK(view.footer() == "← →  Change    Shift+← →  By ten    Enter  Type    R  Reset    Esc  Back");
+  CHECK(view.footer() == "← →  Change    Shift+← →  By ten    Enter  Type    R  Reset    Esc  Close menu    Backspace  Back");
   // A pad's A opens no field where Steam's keyboard cannot be shown (a pad has its arrows), and its footer says nothing
   // of it (D326; the host's word, set_pad_keyboard, is no by default).
   CHECK(view.input(Input{Key::activate, false, true}).kind == Action::Kind::none);
@@ -2197,7 +2201,7 @@ TEST_CASE("a slider's typed entry in game: Enter from the keyboard, Enter sets, 
   REQUIRE(view.editing());
   DisplayList open;
   view.layout(Viewport{}, test::fonts(), open);
-  CHECK(view.footer() == "Enter  Set    Esc  Cancel");
+  CHECK(view.footer() == "Enter  Set    Esc  Close menu");  // nothing typed yet (D557)
   CHECK(open.dump().find("\"1.25\"") != std::string::npos);
   CHECK(open.dump().find("\"1.25×\"") == std::string::npos);  // the field holds the number, not the shown value
   CHECK(view.caret().w > 0);
@@ -2281,6 +2285,61 @@ TEST_CASE("a press on a slider's value types one; a press on its track still sli
   CHECK(view.value("ui.scale") == Json(1.0));
 }
 
+TEST_CASE("Esc closes the menu from wherever the focus is; what lies over the page, or was typed, goes first (D557)") {
+  DisplayList list;
+  // From every stop of the page, the rail and the top bar, in one press.
+  std::set<std::string> seen;
+  for (const Key walk : {Key::down, Key::previous}) {
+    PageView view = loaded("graceui", "graceui.menu");
+    for (int i = 0; i < 40; ++i) {
+      const std::string from = view.focused();
+      CAPTURE(from);
+      seen.insert(from);
+      CHECK(press(view, Key::leave).kind == Action::Kind::close);
+      press(view, walk);
+    }
+  }
+  CHECK(seen.size() > 8);
+  PageView view = loaded("graceui", "graceui.menu");
+  press(view, Key::back);
+  REQUIRE(view.scope() == Scope::rail);
+  CHECK(press(view, Key::leave).kind == Action::Kind::close);
+  CHECK(view.input(Input{Key::leave, false, false, true}).kind == Action::Kind::none);  // a held key's repeat does nothing
+  // In a field, the same while nothing was typed; else the field first.
+  press(view, Key::search);
+  REQUIRE(view.editing());
+  CHECK(view.edit(EditInput{EditKey::leave}).kind == Action::Kind::close);
+  press(view, Key::search);
+  REQUIRE(view.editing());
+  type(view, "scale");
+  view.layout(Viewport{}, test::fonts(), list);
+  CHECK(view.footer() == "↑ ↓  Choose    Enter  Open    Esc  Close");
+  CHECK(view.edit(EditInput{EditKey::leave}).kind == Action::Kind::none);
+  CHECK_FALSE(view.editing());
+  CHECK(press(view, Key::leave).kind == Action::Kind::close);
+  // A pad's B goes up a level as before, and so does Backspace.
+  PageView pad = loaded("graceui", "graceui.menu");
+  CHECK(pad.input(Input{Key::back, false, true}).kind == Action::Kind::none);
+  CHECK(pad.scope() == Scope::rail);
+  // Backspace pressed so soon after the key that opened a field that it still comes as the menu's: the field's own.
+  press(view, Key::search);
+  type(view, "a");
+  CHECK(press(view, Key::back).kind == Action::Kind::none);
+  REQUIRE(view.editing());
+  CHECK(view.edit(EditInput{EditKey::leave}).kind == Action::Kind::close);  // emptied: nothing for Esc to put away first
+  press(view, Key::search);
+  CHECK(view.input(Input{Key::back, false, true}).kind == Action::Kind::none);  // and a pad's B leaves it
+  CHECK_FALSE(view.editing());
+  // The Quick switches' list closes first.
+  PageView quick = loaded("demo", "demo.behaviour");
+  press(quick, Key::quick);
+  quick.layout(Viewport{}, test::fonts(), list);
+  REQUIRE(quick.footer().find("Esc  Close") != std::string::npos);
+  CHECK(quick.footer().find("Close menu") == std::string::npos);
+  CHECK(press(quick, Key::leave).kind == Action::Kind::none);
+  CHECK(press(quick, Key::leave).kind == Action::Kind::close);
+}
+
 TEST_CASE("a text setting in GraceUI's own field: Enter edits, Enter sends, Escape drops (G38 (a), D57)") {
   PageView view = loaded("demo", "demo.behaviour");
   press(view, Key::next_tab);
@@ -2294,7 +2353,7 @@ TEST_CASE("a text setting in GraceUI's own field: Enter edits, Enter sends, Esca
   CHECK(view.editing());
   DisplayList open;
   view.layout(Viewport{}, test::fonts(), open);
-  CHECK(view.footer() == "Enter  Save    Esc  Cancel    Ctrl+V  Paste");
+  CHECK(view.footer() == "Enter  Save    Esc  Close menu    Ctrl+V  Paste");  // nothing typed yet (D557)
   CHECK(view.caret().w > 0);  // the IME's place
   // Its text is the value; Ctrl+Backspace takes a word, then more is typed.
   view.edit(EditInput{EditKey::backspace, false, true});
@@ -11775,16 +11834,16 @@ TEST_CASE("the top bar opens the browser view, its address blurred until it is a
   press(view, Key::right);
   REQUIRE(view.focused() == "top:browser");
   laid_out(view);
-  CHECK(view.footer() == "Enter  Open    ← →  Move    ↓  Page    Esc  Back");
+  CHECK(view.footer() == "Enter  Open    ← →  Move    ↓  Page    Esc  Close menu    Backspace  Back");
   CHECK(press(view, Key::activate).kind == Action::Kind::open_browser);
   press(view, Key::right);
   REQUIRE(view.focused() == "top:address");
   laid_out(view);
-  CHECK(view.footer() == "Enter  Show    ← →  Move    ↓  Page    Esc  Back");
+  CHECK(view.footer() == "Enter  Show    ← →  Move    ↓  Page    Esc  Close menu    Backspace  Back");
   CHECK(press(view, Key::activate).kind == Action::Kind::none);
   CHECK(view.address_shown());
   CHECK(shows(laid_out(view), kAddress));
-  CHECK(view.footer() == "Enter  Hide    ← →  Move    ↓  Page    Esc  Back");
+  CHECK(view.footer() == "Enter  Hide    ← →  Move    ↓  Page    Esc  Close menu    Backspace  Back");
   CHECK(value_of("top:address") == std::string("Browser address: ") + kAddress);
   // A minute, and it blurs again; the host is told when, once nothing else is waited for.
   CHECK(view.timed());

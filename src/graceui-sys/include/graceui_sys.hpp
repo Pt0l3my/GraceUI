@@ -170,6 +170,21 @@ class Api {
     tap.key = key;
     return table_->tap_list(consumer, &tap, &answer);
   }
+  // ABI 1.33 (D556): the same on a page of goods, by the player's own press and a switch of its own.
+  GraceUiStatus tap_goods(GraceUiConsumer consumer, std::uint32_t action, std::uint32_t key,
+                          GraceUiTapAnswer& answer) const noexcept {
+    answer = GraceUiTapAnswer{};
+    answer.size = sizeof answer;
+    if (!GRACEUI_API1_COVERS(table_, tap_list) || !has_cap(GRACEUI_CAP_TAP_GOODS)) {
+      return GRACEUI_NOT_YET;
+    }
+    GraceUiListTap tap{};
+    tap.size = sizeof tap;
+    tap.action = action;
+    tap.key = key;
+    tap.where = GRACEUI_TAP_ON_GOODS;
+    return table_->tap_list(consumer, &tap, &answer);
+  }
   GraceUiStatus hold_back_player(GraceUiConsumer consumer, GraceUiTapAnswer& answer) const noexcept {
     answer = GraceUiTapAnswer{};
     answer.size = sizeof answer;

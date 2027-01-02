@@ -55,6 +55,8 @@ typedef struct MockMod {
   char picture_key[65];   /* the picture drawn in it, or empty */
   uint32_t pictures_off;  /* the player's Pictures switch, as the test set it */
   uint32_t taps_allowed;  /* the player's switch for the game's lists (ABI 1.29, D530), likewise */
+  uint32_t names_goods;   /* it named "tap-goods" as it connected (ABI 1.33, D556) */
+  uint32_t goods_allowed; /* the player's switch for buying and selling, likewise */
   uint32_t names_talk;    /* it named the cap "tap-talk" (ABI 1.30, D542) */
   uint64_t pointer_list;  /* the panel whose list the mouse reaches beside its holder (ABI 1.31, D549); 0 for none */
   MockEvent queue[MOCK_QUEUE_MAX];
@@ -170,6 +172,8 @@ static struct {
   GraceUiConsumer tap_owner;
   uint32_t tap_action;
   uint32_t tap_pressed;    /* its key */
+  GraceUiConsumer press_owner; /* whose list's button the player pressed, while it goes for a page of goods (D556) */
+  uint32_t press_choices;      /* and how many choices it still goes for */
   uint32_t player_key;     /* the test's word: the player holds a key */
   GraceUiConsumer held_back; /* whose hold_back_player stands */
   uint32_t holder_modal;   /* it asked as GRACEUI_HOLDER_MODAL */
@@ -241,6 +245,7 @@ static const struct {
     {GRACEUI_CAP_LIST_TAPS, 29},      {GRACEUI_CAP_WORLD_OBJECT, 30},   {GRACEUI_CAP_INPUT_LOOK, 30},
     {GRACEUI_CAP_LIST_PRESS, 30},     {GRACEUI_CAP_TAP_TALK, 30},       {GRACEUI_CAP_LIST_APART, 31},
     {GRACEUI_CAP_FACE_SIZES, 31},     {GRACEUI_CAP_POINTER_LIST, 31},   {GRACEUI_CAP_WORLD_FRONT, 32},
+    {GRACEUI_CAP_TAP_GOODS, 33},
 };
 
 /* The GraceUI that brought each ABI minor, the version an older table answers (graceui.h's GRACEUI_ABI1_MINOR). */
@@ -256,6 +261,7 @@ static const uint32_t kVersionOfMinor[] = {
     GRACEUI_VERSION_PACK(0, 2, 171), GRACEUI_VERSION_PACK(0, 2, 181), GRACEUI_VERSION_PACK(0, 2, 182),
     GRACEUI_VERSION_PACK(0, 2, 194), GRACEUI_VERSION_PACK(0, 2, 195), GRACEUI_VERSION_PACK(0, 2, 198),
     GRACEUI_VERSION_PACK(0, 2, 201), GRACEUI_VERSION_PACK(0, 2, 203), GRACEUI_VERSION_PACK(0, 2, 204),
+    GRACEUI_VERSION_PACK(0, 2, 206),
 };
 /* A minor added to graceui.h without its GraceUI here fails to compile. */
 typedef char mock_minor_table_is_whole[sizeof kVersionOfMinor / sizeof kVersionOfMinor[0] == GRACEUI_ABI1_MINOR + 1u
@@ -630,6 +636,7 @@ static GraceUiStatus mock_connect(const GraceUiConnectRequest* request, GraceUiC
       mod->abi_minor = request->abi_minor;
       memcpy(mod->id, request->id, (size_t)request->id_length);
       mod->names_talk = (uint32_t)names_word(request->caps, request->caps_length, GRACEUI_CAP_TAP_TALK);
+      mod->names_goods = (uint32_t)names_word(request->caps, request->caps_length, GRACEUI_CAP_TAP_GOODS);
       out.consumer = mod->handle;
       if (g.inactive != 0) {
         out.status = GRACEUI_INACTIVE;
@@ -1260,8 +1267,22 @@ static int tap_covered(GraceUiConsumer consumer) {
   return g.held_back == consumer || (g.holder == consumer && (g.holder_wants & all) == all);
 }
 
-/* The taps that do something at once: the choice, and the talk (ABI 1.30, D542). */
-static int tap_decides(uint32_t action) { return action == GRACEUI_TAP_CHOOSE || action == GRACEUI_TAP_TALK; }
+/* The taps that do something at once: the choice, the talk (ABI 1.30, D542), and off a page of goods (1.33, D556). */
+static int tap_decides(uint32_t action) {
+  return action == GRACEUI_TAP_CHOOSE || action == GRACEUI_TAP_TALK || action == GRACEUI_TAP_BACK;
+}
+
+/* ABI 1.33 (D556): whether the player's press of the button of a list of the mod's goes for taps on a page of goods now.
+ * The mock has no clock: it goes until graceui_mock_end_press, two choices, a tap that ends early, or danger. */
+static int press_goes(GraceUiConsumer consumer) { return g.press_owner != 0 && g.press_owner == consumer; }
+
+static uint32_t goods_refusal(const MockMod* mod) {
+  if (!mod->names_goods || !mod->goods_allowed) return GRACEUI_TAP_NOT_ALLOWED;
+  if (world_flags() & (GRACEUI_WORLD_DANGER | GRACEUI_WORLD_LOADING)) return GRACEUI_TAP_NOT_NOW;
+  if (!press_goes(mod->handle)) return GRACEUI_TAP_NO_PRESS;
+  if (g.holder != 0 && g.holder != mod->handle) return GRACEUI_TAP_INPUT_HELD;
+  return GRACEUI_TAP_TAKEN;
+}
 
 static uint32_t tap_refusal(const MockMod* mod) {
   if (!mod->taps_allowed) return GRACEUI_TAP_NOT_ALLOWED;
@@ -1270,18 +1291,33 @@ static uint32_t tap_refusal(const MockMod* mod) {
   return GRACEUI_TAP_TAKEN;
 }
 
+/* Whether `tap` names an action that goes where it is for. */
+static int tap_known(const MockMod* mod, const GraceUiListTap* tap) {
+  if (tap->where == GRACEUI_TAP_ON_GOODS && g.minor >= 33 && mod->abi_minor >= 33) {
+    return tap->action >= GRACEUI_TAP_UP && tap->action <= GRACEUI_TAP_NEXT_KIND && tap->action != GRACEUI_TAP_TALK;
+  }
+  return tap->where == GRACEUI_TAP_ON_LIST && tap->action >= GRACEUI_TAP_UP &&
+         tap->action <= (g.minor >= 30 ? GRACEUI_TAP_TALK : GRACEUI_TAP_CHOOSE);
+}
+
 static GraceUiStatus mock_tap_list(GraceUiConsumer consumer, const GraceUiListTap* tap, GraceUiTapAnswer* answer) {
   MockMod* mod;
   GraceUiStatus status = gate(GRACEUI_MOCK_TAP_LIST, consumer, &mod, 0);
   if (status == GRACEUI_OK &&
       (tap == NULL || !fits(tap->size, sizeof *tap) || answer == NULL || !fits(answer->size, sizeof *answer) ||
-       mod->abi_minor < 29 || tap->action < GRACEUI_TAP_UP ||
-       tap->action > (g.minor >= 30 ? GRACEUI_TAP_TALK : GRACEUI_TAP_CHOOSE) || !tap_key(tap->key))) {
+       mod->abi_minor < 29 || !tap_known(mod, tap) || !tap_key(tap->key))) {
     status = GRACEUI_REFUSED;
   }
   if (status == GRACEUI_OK) {
-    answer->answer = tap->action == GRACEUI_TAP_TALK && !mod->names_talk ? GRACEUI_TAP_NOT_ALLOWED : tap_refusal(mod);
+    const int goods = tap->where == GRACEUI_TAP_ON_GOODS;
+    const int spends = goods && tap->action == GRACEUI_TAP_CHOOSE;
+    answer->answer = goods                                                  ? goods_refusal(mod)
+                     : tap->action == GRACEUI_TAP_TALK && !mod->names_talk  ? GRACEUI_TAP_NOT_ALLOWED
+                                                                            : tap_refusal(mod);
     answer->ticket = 0;
+    if (answer->answer == GRACEUI_TAP_TAKEN && spends && g.press_choices == 0) {
+      answer->answer = GRACEUI_TAP_NO_PRESS; /* both have been made */
+    }
     if (answer->answer == GRACEUI_TAP_TAKEN && g.looking && g.held_back != consumer) {
       answer->answer = GRACEUI_TAP_PLAYER; /* the mouse's movement reaches the game (ABI 1.30, D540) */
     }
@@ -1302,6 +1338,7 @@ static GraceUiStatus mock_tap_list(GraceUiConsumer consumer, const GraceUiListTa
       g.tap_owner = consumer;
       g.tap_action = tap->action;
       g.tap_pressed = tap->key;
+      g.press_choices -= spends ? 1u : 0u;
       answer->ticket = g.tap_ticket;
     }
   }
@@ -1316,7 +1353,8 @@ static GraceUiStatus mock_hold_back_player(GraceUiConsumer consumer, GraceUiTapA
     status = GRACEUI_REFUSED;
   }
   if (status == GRACEUI_OK) {
-    answer->answer = tap_refusal(mod);
+    /* allowed goods and no lists: held back for a choice there, by the goods' rules (D556) */
+    answer->answer = !mod->taps_allowed && mod->names_goods && mod->goods_allowed ? goods_refusal(mod) : tap_refusal(mod);
     answer->ticket = 0;
     if (answer->answer == GRACEUI_TAP_TAKEN && ((g.held_back != 0 && g.held_back != consumer) ||
                                                 (g.tap_ticket != 0 && g.tap_owner != consumer))) {
@@ -1593,6 +1631,9 @@ static GraceUiStatus mock_set_world_state(GraceUiConsumer consumer, const GraceU
     uint32_t now;
     mod->world = state->flags;
     now = world_flags();
+    if ((now & (GRACEUI_WORLD_DANGER | GRACEUI_WORLD_LOADING)) != 0) {
+      g.press_owner = 0; /* nothing more goes by a press before it (D556) */
+    }
     if ((now & GRACEUI_WORLD_DANGER) != 0) {
       end_holder(GRACEUI_CLOSED_DANGER); /* danger closes every view at once (invariant 9) */
       close_desktop(GRACEUI_WINDOW_BY_DANGER);
@@ -2929,6 +2970,72 @@ static int can_choose(uint64_t panel_id, uint32_t what) {
   return !back && pointed(panel_id);
 }
 
+/* A JSON string from its opening quote: where it ends, past the closing one, or NULL. */
+static const char* past_string(const char* at) {
+  for (++at; *at != '\0'; ++at) {
+    if (*at == '\\' && at[1] != '\0') {
+      ++at;
+    } else if (*at == '"') {
+      return at + 1;
+    }
+  }
+  return NULL;
+}
+
+static const char* past_space(const char* at) {
+  while (*at == ' ' || *at == '\t' || *at == '\r' || *at == '\n') ++at;
+  return at;
+}
+
+static int is_word(const char* from, const char* to, const char* word) {
+  return (size_t)(to - from) == strlen(word) + 2 && strncmp(from + 1, word, strlen(word)) == 0;
+}
+
+/* Whether a press of row `id` of `list` is one of its button: the list's own "press" says something, and the row is there
+ * and can be pressed. Members are told by how deep they stand: the list's at 1, a row's at 3. */
+static int list_presses(const char* list, const char* id) {
+  const char* at = list;
+  int depth = 0;
+  int rows = 0;    /* within the list's "rows" */
+  int button = 0;  /* its "press" is a text that isn't empty */
+  int its = 0;     /* this row is `id` */
+  int never = 0;   /* and can't be pressed */
+  int pressed = 0;
+  while (at != NULL && *at != '\0') {
+    if (*at == '{' || *at == '[') {
+      its = ++depth == 3 ? 0 : its;
+      never = depth == 3 ? 0 : never;
+      ++at;
+    } else if (*at == '}' || *at == ']') {
+      pressed = pressed || (depth == 3 && rows && its && !never);
+      rows = depth == 2 ? 0 : rows;
+      --depth;
+      ++at;
+    } else if (*at == '"') {
+      const char* const name = at;
+      const char* const name_end = past_string(at);
+      const char* value = name_end != NULL ? past_space(name_end) : NULL;
+      if (value == NULL || *value != ':') {
+        at = name_end; /* a value, in an array */
+        continue;
+      }
+      value = past_space(value + 1);
+      if (depth == 1 && is_word(name, name_end, "press")) button = *value == '"' && value[1] != '"';
+      if (depth == 1 && is_word(name, name_end, "rows")) rows = 1;
+      if (depth == 3 && is_word(name, name_end, "press")) never = never || strncmp(value, "false", 5) == 0;
+      if (depth == 3 && is_word(name, name_end, "off")) never = never || strncmp(value, "true", 4) == 0;
+      if (depth == 3 && *value == '"' && is_word(name, name_end, "id")) {
+        const char* const end = past_string(value);
+        its = end != NULL && is_word(value, end, id);
+      }
+      at = *value == '"' ? past_string(value) : value;
+    } else {
+      ++at;
+    }
+  }
+  return button && pressed;
+}
+
 int graceui_mock_choose(uint64_t panel_id, uint32_t what, const char* id) {
   MockEvent* slot;
   if (panel_id == 0 || panel_id > g.panel_count || g.panels[panel_id - 1].list == NULL || g.holder == 0 ||
@@ -2942,6 +3049,14 @@ int graceui_mock_choose(uint64_t panel_id, uint32_t what, const char* id) {
   slot->event.kind = GRACEUI_EVENT_LIST;
   slot->event.panel_id = panel_id;
   slot->event.list_event = what;
+  if (what == GRACEUI_LIST_ROW && id != NULL && list_presses(g.panels[panel_id - 1].list, id)) {
+    const MockMod* mod = mod_of(g.holder);
+    g.press_owner = 0; /* an earlier press, of whosever button, goes for nothing more */
+    if (mod != NULL && mod->names_goods && mod->goods_allowed) {
+      g.press_owner = g.holder; /* the player's own press of the list's button (D556) */
+      g.press_choices = 2;
+    }
+  }
   slot->frame_length = what == GRACEUI_LIST_BACK || id == NULL ? 0 : strlen(id);
   slot->frame = slot->frame_length != 0 ? copy_text(id, slot->frame_length) : NULL;
   return 1;
@@ -2975,9 +3090,31 @@ void graceui_mock_allow_taps(GraceUiConsumer consumer, int on) {
   }
 }
 
+void graceui_mock_allow_goods(GraceUiConsumer consumer, int on) {
+  MockMod* mod;
+  ensure_ready();
+  mod = mod_of(consumer);
+  if (mod != NULL) {
+    if (!on && mod->goods_allowed) { /* the switch ends what goes on, as GraceUI's does */
+      g.press_owner = press_goes(consumer) ? 0 : g.press_owner;
+      g.held_back = 0;
+      graceui_mock_end_tap(g.tap_ticket, GRACEUI_TAP_END_STOPPED);
+    }
+    mod->goods_allowed = on ? 1u : 0u;
+  }
+}
+
+void graceui_mock_end_press(void) {
+  ensure_ready();
+  g.press_owner = 0;
+}
+
 void graceui_mock_player_holds_a_key(int held) {
   ensure_ready();
   g.player_key = held ? 1u : 0u;
+  if (held && g.press_owner != 0 && !tap_covered(g.press_owner)) {
+    g.press_owner = 0; /* it reaches the game: what the player's press went for is over (D556) */
+  }
 }
 
 uint64_t graceui_mock_tap(uint32_t* action, uint32_t* key, GraceUiConsumer* consumer) {
@@ -2997,6 +3134,9 @@ int graceui_mock_end_tap(uint64_t ticket, uint32_t how) {
     g.held_back = 0;
   }
   g.tap_ticket = 0;
+  if (how != GRACEUI_TAP_END_GIVEN && press_goes(g.tap_owner)) {
+    g.press_owner = 0; /* whatever ends one early ends all that the press went for (D556) */
+  }
   slot = queue_slot(g.tap_owner);
   if (slot != NULL) {
     slot->event.kind = GRACEUI_EVENT_TAP;

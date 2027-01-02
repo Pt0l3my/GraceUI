@@ -77,6 +77,7 @@ section:mods	Connected mods
 section:quiet-notices	Quiet notices		
 section:pictures	Pictures		
 section:answers	The game's lists		
+section:goods	Buying and selling		
 related:graceui.compatibility	Compatibility		
 related:graceui.hotkeys	Hotkeys		
 == graceui graceui.compatibility

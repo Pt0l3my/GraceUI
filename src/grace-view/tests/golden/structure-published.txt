@@ -94,6 +94,8 @@ cell:graceui.pictures/demo	Pictures: Demo space	On
 cell:graceui.pictures/quiet-camp	Pictures: Quiet Camp	Off	
 section:answers	The game's lists		
 cell:graceui.taps/tide-charts	Answers the game's lists: Tide Charts	Off	
+section:goods	Buying and selling		
+cell:graceui.goods/tide-charts	Buys and sells: Tide Charts	Off	
 related:graceui.compatibility	Compatibility		
 related:graceui.hotkeys	Hotkeys		
 == graceui graceui.compatibility

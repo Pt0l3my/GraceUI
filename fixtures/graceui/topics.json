@@ -68,6 +68,16 @@
       {"id": "tide-charts", "mod": "Tide Charts", "keys": "Up, down, choose, Talk", "taps": "Off"}
     ]
   },
+  "graceui.goods": {
+    "columns": [
+      {"id": "mod", "label": "Mod"},
+      {"id": "keys", "label": "Presses"},
+      {"id": "goods", "label": "Buys and sells", "switch": {"command": "mods.goods", "key": "id", "on": "Allowed", "off": "Off"}}
+    ],
+    "rows": [
+      {"id": "tide-charts", "mod": "Tide Charts", "keys": "The arrows, the kinds, choose, back", "goods": "Off"}
+    ]
+  },
   "graceui.notices": {
     "columns": [
       {"id": "mod", "label": "Mod"},

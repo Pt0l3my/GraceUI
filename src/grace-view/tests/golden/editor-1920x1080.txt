@@ -208,5 +208,9 @@ text    ink.faint     325,1052   27x20   glyphs 4 "Open"
 fill    ground.well   372,1051   33x22   r2
 stroke  edge          372,1051   33x22   r2 w1
 text    ink.body      378,1052   21x20   glyphs 3 "Esc"
-text    ink.faint     411,1052   27x20   glyphs 4 "Back"
+text    ink.faint     411,1052   68x20   glyphs 9 "Close menu"
+fill    ground.well   498,1051   75x22   r2
+stroke  edge          498,1051   75x22   r2 w1
+text    ink.body      504,1052   63x20   glyphs 9 "Backspace"
+text    ink.faint     580,1052   27x20   glyphs 4 "Back"
 stroke  gold.hi       842, 159   97x30   r4 w2 clip1

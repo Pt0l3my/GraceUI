@@ -1855,6 +1855,144 @@ TEST_CASE("taps for the game's own list: off until allowed, one at a time, and t
   CHECK_FALSE(GRACEUI_API1_COVERS(graceui_mock_api(), hold_back_player));
 }
 
+TEST_CASE("a page of goods: a switch of its own, and the player's own press of the list's button (ABI 1.33, D556)") {
+  graceui_mock_reset();
+  const GraceUiApi1* api = graceui_mock_api();
+  GraceUiConnectRequest request{};
+  request.size = sizeof request;
+  request.abi_minor = GRACEUI_ABI1_MINOR;
+  request.id = "a-mod";
+  request.id_length = 5;
+  request.name = "A mod";
+  request.name_length = 5;
+  constexpr std::string_view kCaps = "panels input list-taps tap-goods";
+  request.caps = kCaps.data();
+  request.caps_length = kCaps.size();
+  GraceUiConnectAnswer made{};
+  made.size = sizeof made;
+  REQUIRE(api->connect(&request, &made) == GRACEUI_OK);
+  const GraceUiConsumer me = made.consumer;
+  const auto tap = [&](std::uint32_t action, std::uint32_t where = GRACEUI_TAP_ON_GOODS) {
+    GraceUiListTap asked{};
+    asked.size = sizeof asked;
+    asked.action = action;
+    asked.key = 0x27;  // VK_RIGHT
+    asked.where = where;
+    GraceUiTapAnswer answer{};
+    answer.size = sizeof answer;
+    return api->tap_list(me, &asked, &answer) == GRACEUI_OK ? answer.answer : 100u;
+  };
+  const auto through = [&](std::uint32_t action) {
+    const std::uint32_t answer = tap(action);
+    if (answer == GRACEUI_TAP_TAKEN) {
+      graceui_mock_end_tap(graceui_mock_tap(nullptr, nullptr, nullptr), GRACEUI_TAP_END_GIVEN);
+    }
+    return answer;
+  };
+  CHECK(tap(GRACEUI_TAP_TALK) == 100u);
+  CHECK(tap(GRACEUI_TAP_LEFT, GRACEUI_TAP_ON_LIST) == 100u);
+  CHECK(tap(GRACEUI_TAP_BACK, GRACEUI_TAP_ON_LIST) == 100u);
+  CHECK(tap(GRACEUI_TAP_NEXT_KIND, GRACEUI_TAP_ON_LIST) == 100u);
+  CHECK(tap(GRACEUI_TAP_NEXT_KIND + 1) == 100u);
+  CHECK(tap(GRACEUI_TAP_DOWN, 2) == 100u);
+  graceui_mock_allow_taps(me, 1);
+  CHECK(tap(GRACEUI_TAP_RIGHT) == GRACEUI_TAP_NOT_ALLOWED);  // a yes to the lists counts for nothing here
+  graceui_mock_allow_goods(me, 1);
+  CHECK(tap(GRACEUI_TAP_RIGHT) == GRACEUI_TAP_NO_PRESS);
+
+  const std::uint64_t panel = make_panel(me);
+  const std::string_view plain = R"({"title":"Tinker","rows":[{"id":"rope","label":"Rope"}]})";
+  const std::string_view sells = R"({"title":"Tinker","press":"Buy","rows":[{"id":"rope","label":"Rope"}]})";
+  REQUIRE(api->show_panel(me, panel) == GRACEUI_OK);
+  REQUIRE(api->set_panel_list(me, panel, plain.data(), plain.size()) == GRACEUI_OK);
+  REQUIRE(request_input(me, panel, GRACEUI_INPUT_EVENTS).answer == GRACEUI_INPUT_GRANTED);
+  REQUIRE(graceui_mock_choose(panel, GRACEUI_LIST_ROW, "rope") == 1);
+  CHECK(tap(GRACEUI_TAP_RIGHT) == GRACEUI_TAP_NO_PRESS);  // no button, no press
+  REQUIRE(api->set_panel_list(me, panel, sells.data(), sells.size()) == GRACEUI_OK);
+  REQUIRE(graceui_mock_choose(panel, GRACEUI_LIST_ROW, "rope") == 1);
+  REQUIRE(api->release_input(me) == GRACEUI_OK);
+  for (const std::uint32_t action : {GRACEUI_TAP_RIGHT, GRACEUI_TAP_DOWN, GRACEUI_TAP_LEFT, GRACEUI_TAP_UP,
+                                     GRACEUI_TAP_NEXT_KIND, GRACEUI_TAP_PREVIOUS_KIND}) {
+    CHECK(through(action) == GRACEUI_TAP_TAKEN);
+  }
+  CHECK(tap(GRACEUI_TAP_CHOOSE) == GRACEUI_TAP_NOT_HELD_BACK);
+  GraceUiTapAnswer held{};
+  held.size = sizeof held;
+  for (int i = 0; i < 2; ++i) {
+    REQUIRE(api->hold_back_player(me, &held) == GRACEUI_OK);
+    CHECK(held.answer == GRACEUI_TAP_TAKEN);
+    CHECK(through(GRACEUI_TAP_CHOOSE) == GRACEUI_TAP_TAKEN);
+  }
+  REQUIRE(api->hold_back_player(me, &held) == GRACEUI_OK);
+  CHECK(through(GRACEUI_TAP_CHOOSE) == GRACEUI_TAP_NO_PRESS);  // the good and the box: another piece, another press
+  CHECK(through(GRACEUI_TAP_BACK) == GRACEUI_TAP_TAKEN);
+  CHECK(graceui_mock_held_back() == 0);
+  CHECK(tap(GRACEUI_TAP_BACK) == GRACEUI_TAP_NOT_HELD_BACK);
+
+  // One that ends early ends them all, and so do the test's 30 seconds and the switch.
+  REQUIRE(tap(GRACEUI_TAP_RIGHT) == GRACEUI_TAP_TAKEN);
+  graceui_mock_end_tap(graceui_mock_tap(nullptr, nullptr, nullptr), GRACEUI_TAP_END_PLAYER);
+  CHECK(tap(GRACEUI_TAP_RIGHT) == GRACEUI_TAP_NO_PRESS);
+  const auto press_again = [&] {
+    REQUIRE(request_input(me, panel, GRACEUI_INPUT_EVENTS).answer == GRACEUI_INPUT_GRANTED);
+    REQUIRE(graceui_mock_choose(panel, GRACEUI_LIST_ROW, "rope") == 1);
+    REQUIRE(api->release_input(me) == GRACEUI_OK);
+  };
+  press_again();
+  CHECK(through(GRACEUI_TAP_RIGHT) == GRACEUI_TAP_TAKEN);
+  graceui_mock_end_press();
+  CHECK(tap(GRACEUI_TAP_RIGHT) == GRACEUI_TAP_NO_PRESS);
+  press_again();
+  graceui_mock_player_holds_a_key(1);
+  CHECK(tap(GRACEUI_TAP_RIGHT) == GRACEUI_TAP_NO_PRESS);
+  graceui_mock_player_holds_a_key(0);
+  CHECK(tap(GRACEUI_TAP_RIGHT) == GRACEUI_TAP_NO_PRESS);  // it is over, and not put off
+  press_again();
+  REQUIRE(tap(GRACEUI_TAP_RIGHT) == GRACEUI_TAP_TAKEN);
+  graceui_mock_allow_goods(me, 0);
+  CHECK(graceui_mock_tap(nullptr, nullptr, nullptr) == 0);
+  CHECK(tap(GRACEUI_TAP_RIGHT) == GRACEUI_TAP_NOT_ALLOWED);
+  graceui_mock_allow_goods(me, 1);
+  CHECK(tap(GRACEUI_TAP_RIGHT) == GRACEUI_TAP_NO_PRESS);
+
+  // Allowed goods and no lists: the holding back goes by the press too, and says so without one.
+  graceui_mock_allow_taps(me, 0);
+  REQUIRE(api->hold_back_player(me, &held) == GRACEUI_OK);
+  CHECK(held.answer == GRACEUI_TAP_NO_PRESS);
+  press_again();
+  REQUIRE(api->hold_back_player(me, &held) == GRACEUI_OK);
+  CHECK(held.answer == GRACEUI_TAP_TAKEN);
+  CHECK(through(GRACEUI_TAP_CHOOSE) == GRACEUI_TAP_TAKEN);
+  CHECK(tap(GRACEUI_TAP_DOWN, GRACEUI_TAP_ON_LIST) == GRACEUI_TAP_NOT_ALLOWED);
+  graceui_mock_end_press();
+
+  // What is no press of a button: the list's own member says so, and the row's.
+  const auto opens = [&](std::string_view list, const char* row) {
+    REQUIRE(api->set_panel_list(me, panel, list.data(), list.size()) == GRACEUI_OK);
+    REQUIRE(request_input(me, panel, GRACEUI_INPUT_EVENTS).answer == GRACEUI_INPUT_GRANTED);
+    graceui_mock_choose(panel, GRACEUI_LIST_ROW, row);
+    REQUIRE(api->release_input(me) == GRACEUI_OK);
+    const bool open = through(GRACEUI_TAP_RIGHT) == GRACEUI_TAP_TAKEN;
+    graceui_mock_end_press();
+    return open;
+  };
+  CHECK(opens(R"({"title":"A","press" : "Buy" ,"rows":[{"id":"rope","label":"\"press\": \"x\""}]})", "rope"));
+  CHECK_FALSE(opens(R"({"title":"A","press":"","rows":[{"id":"rope","label":"Rope"}]})", "rope"));
+  CHECK_FALSE(opens(R"({"title":"A","rows":[{"id":"rope","label":"Rope","press":true}]})", "rope"));
+  constexpr std::string_view kThree = R"({"title":"A","tabs":[{"id":"t","label":"T"}],"tab":"t","rows":[
+      {"id":"rope","label":"Rope","press":false,"why":"Worn"},{"id":"bell","label":"Bell","facts":[{"id":"x"}]},
+      {"id":"jar","label":"Jar","off":true}],"press":"Buy"})";
+  CHECK_FALSE(opens(kThree, "rope"));
+  CHECK(opens(kThree, "bell"));
+  CHECK_FALSE(opens(kThree, "jar"));
+  CHECK_FALSE(opens(kThree, "t"));
+  CHECK_FALSE(opens(kThree, "gone"));
+
+  graceui_mock_reset();
+  graceui_mock_set_minor(32);
+  CHECK(graceui_mock_api()->has_cap(GRACEUI_CAP_TAP_GOODS, std::strlen(GRACEUI_CAP_TAP_GOODS)) == 0);
+}
+
 TEST_CASE("a hotkey's release comes to a mod of ABI 1.27, after its press (D521)") {
   graceui_mock_reset();
   const GraceUiConsumer me = connect("a-mod").answer.consumer;

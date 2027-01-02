@@ -160,5 +160,9 @@ text    ink.faint     714, 758   51x30   glyphs 5 "Reset"
 fill    ground.well   795, 757   50x33   r3
 stroke  edge          795, 757   50x33   r3 w2
 text    ink.body      804, 759   32x30   glyphs 3 "Esc"
-text    ink.faint     853, 758   40x30   glyphs 4 "Back"
+text    ink.faint     853, 758  101x30   glyphs 9 "Close menu"
+fill    ground.well   984, 757  112x33   r3
+stroke  edge          984, 757  112x33   r3 w2
+text    ink.body      993, 759   94x30   glyphs 9 "Backspace"
+text    ink.faint    1106, 758   40x30   glyphs 4 "Back"
 stroke  gold.hi       779, 319  426x48   r6 w3 clip1

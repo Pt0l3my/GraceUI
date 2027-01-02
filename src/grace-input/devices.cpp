@@ -40,38 +40,42 @@ void KeyboardLedger::filter(std::uint8_t (&state)[256], const Capture& capture, 
 }
 
 void KeyboardLedger::filter(std::uint8_t (&state)[256], const Capture& capture, const KeyBits& hidden,
-                            const KeyBits& fresh, std::int64_t now_ms, const KeyBits& passing) noexcept {
+                            const KeyBits& fresh, std::int64_t now_ms, const KeyBits& passing,
+                            const void* device) noexcept {
+  One& one = ones_.of(device, now_ms);
   KeyBits real;
   for (int key = 0; key < 256; ++key) {
     if ((state[key] & 0x80u) != 0) {
       real.set(static_cast<Key>(key));
     }
   }
-  const KeyBits before = latest_.load();
-  latest_.store(real);
-  reads_.fetch_add(1, std::memory_order_acq_rel);
+  const KeyBits before = one.latest.load();
+  one.latest.store(real);
+  one.down.store(real);
   const bool capturing = capture.withheld(want_keyboard);
   KeyBits arm;
-  if (!capturing && arm_after_release(armed_for_, capture, want_keyboard, real, before, now_ms, arm)) {
-    masked_.or_with(arm);
+  if (!capturing && arm_after_release(one.armed_for, capture, want_keyboard, real, before, now_ms, arm)) {
+    one.masked.or_with(arm);
   }
-  masked_.and_with(real & ~passing);  // a masked key seen up is the game's again, and a key let through is never masked
+  one.masked.and_with(real & ~passing);  // a masked key seen up is the game's again, and a key let through is never masked
   // A key the game was shown held, and holds still, stays the game's until released, whatever was bound meanwhile; as
   // long as reads went on (a read long ago tells nothing of what was released since).
-  const bool recent = now_ms - shown_at_.load(std::memory_order_acquire) <= kShownForMs;
-  const KeyBits game_holds = recent ? shown_.load() & real : KeyBits{};
+  const bool recent = now_ms - one.shown_at.load(std::memory_order_acquire) <= kShownForMs;
+  const KeyBits game_holds = recent ? one.shown.load() & real : KeyBits{};
   const KeyBits hide =
-      capturing ? KeyBits::all() : ((masked_.load() & real) | hidden | (fresh & ~game_holds)) & ~passing;
+      capturing ? KeyBits::all() : ((one.masked.load() & real) | hidden | (fresh & ~game_holds)) & ~passing;
   for (int key = 0; key < 256; ++key) {
     if (hide.test(static_cast<Key>(key))) {
       state[key] = 0;
     }
   }
-  shown_.store(real & ~hide);
-  shown_at_.store(now_ms, std::memory_order_release);
+  one.shown.store(real & ~hide);
+  one.shown_at.store(now_ms, std::memory_order_release);
 }
 
-void MouseLedger::filter(MouseState& state, const Capture& capture, std::int64_t now_ms) noexcept {
+std::uint8_t MouseLedger::filter(MouseState& state, const Capture& capture, std::int64_t now_ms,
+                                 const void* device) noexcept {
+  One& one = ones_.of(device, now_ms);
   const unsigned count = state.button_count < 8 ? state.button_count : 8;
   std::uint8_t real = 0;
   for (unsigned i = 0; i < count; ++i) {
@@ -79,14 +83,14 @@ void MouseLedger::filter(MouseState& state, const Capture& capture, std::int64_t
       real = static_cast<std::uint8_t>(real | (1u << i));
     }
   }
-  const std::uint8_t before = latest_.exchange(real, std::memory_order_acq_rel);
-  reads_.fetch_add(1, std::memory_order_acq_rel);
+  const std::uint8_t before = one.latest.exchange(real, std::memory_order_acq_rel);
+  one.down.store(real, std::memory_order_release);
   const bool capturing = capture.withheld(want_mouse);
   std::uint8_t arm = 0;
-  if (!capturing && arm_after_release<std::uint8_t>(armed_for_, capture, want_mouse, real, before, now_ms, arm)) {
-    masked_.fetch_or(arm, std::memory_order_acq_rel);
+  if (!capturing && arm_after_release<std::uint8_t>(one.armed_for, capture, want_mouse, real, before, now_ms, arm)) {
+    one.masked.fetch_or(arm, std::memory_order_acq_rel);
   }
-  const std::uint8_t masked = static_cast<std::uint8_t>(masked_.fetch_and(real, std::memory_order_acq_rel) & real);
+  const std::uint8_t masked = static_cast<std::uint8_t>(one.masked.fetch_and(real, std::memory_order_acq_rel) & real);
   if (capturing) {
     if (!capture.turns_camera()) {
       state.x = 0;
@@ -99,7 +103,8 @@ void MouseLedger::filter(MouseState& state, const Capture& capture, std::int64_t
       state.buttons[i] = 0;
     }
   }
-  given_.store(capturing ? std::uint8_t{0} : static_cast<std::uint8_t>(real & ~masked), std::memory_order_release);
+  one.given.store(capturing ? std::uint8_t{0} : static_cast<std::uint8_t>(real & ~masked), std::memory_order_release);
+  return capturing ? std::uint8_t{0} : arm;
 }
 
 PadControls held_controls(const Pad& pad) noexcept {

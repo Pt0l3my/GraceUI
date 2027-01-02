@@ -4198,3 +4198,39 @@ From prealpha.26's round (your K1508), also without a change of yours:
   keys' words, at its foot and at the sorts' ends. So it is a little higher from the start than one without the keys was.
 - While lists and pictures keep coming, the light stays on what the pointer is on, and what is told of under the goods with
   it. A list a second or two sheets a second no longer matter for that.
+
+## 242. A row's own word on the button, and the keys for a page of goods (2027-01-02, D555, D556; 0.2.206, ABI 1.33)
+
+Your wish of K1520. Write `"press_word"` on a row whose press does something else than the list's `"press"` says: `"press":
+"Buy"` for the goods bought where the player stands, `"press_word": "Buy in the shop"` on one that opens the shop. At most 24
+characters. The button keeps the width of the longest of them. An older GraceUI passes the member over, so it needs no check
+of a version.
+
+**Buying and selling in one go** (D556, G58 (c); your spike's §11 and §12). Name the cap `tap-goods` as you connect, beside
+`list-taps` and `tap-talk`.
+
+- A tap on a page of goods sets `where` to `GRACEUI_TAP_ON_GOODS` (the word was `reserved`): `GRACEUI_TAP_UP`, `_DOWN`,
+  `_LEFT`, `_RIGHT`, `_CHOOSE`, `_BACK`, and `_PREVIOUS_KIND` and `_NEXT_KIND` for the page that sells (ESG52). In `graceui_sys.hpp` that is `tap_goods`. The way in, the talk and the entry in
+  the list, goes without the mark, as now.
+- The player turns it on by itself: GraceUI › Installed mods, "Buying and selling". Until then `GRACEUI_TAP_NOT_ALLOWED`.
+- The player's press of the button of a list GraceUI draws for you (`press`) opens it: 30 seconds and two choices from
+  there. You do nothing for it. Without one, or once it is over: `GRACEUI_TAP_NO_PRESS`, and it takes another press.
+- A list whose button only leads into the shop opens it as well; harmless, as long as you ask for no marked tap.
+- Anything of the player's that reaches the game ends it, and so does any tap of yours that ends early, one of the way in
+  among them. So let go of the input after the press and press nothing unmarked that may fail.
+- The key for back may not be Escape. Ask for it once, on a look that shows the page.
+- `hold_back_player` works as for an answer, for each of the two choices and for back, which are refused without it. The moves
+  need no holding back and no panel of yours; only the player's hands must be off the keys.
+
+## 243. From the owner's round with prealpha.27 (2027-01-02, D557 to D559; 0.2.206)
+
+- **The outline** (D559). GraceUI's own fade past each rod is gone; what shows round the player's figure from now on is what
+  the rods are wider than the body. Engine Support has made them narrower for it, fifteen in the place of thirteen, with the
+  head apart from the neck (ESG54).
+- **The right button** (D558). Nothing for you to do: held as the floating menu closes, it stays hidden from the game until
+  it comes up, and while it turns the camera no row is lit or pressed. graceui.log says "the input was let go with a mouse
+  button held" and how many mice are read: a line worth looking for in the next round's log.
+- **Esc** (D557). It closes the menu at once, from any page of yours too, and Backspace goes a level up. Where your help or a
+  page of yours says "Esc" for going back, say Backspace. Your own windows and lists keep Esc as they have it.
+- **G60** was answered the same day: GraceUI may read a few points of the game's depth picture at the end of a frame, as a
+  test. That comes with 0.2.207, and needs nothing of you but the player's rods, which each place has already.

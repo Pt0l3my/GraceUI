@@ -8,7 +8,7 @@ namespace {
 
 constexpr int kTries = 64;  // a reader keeps the lock for some tens of instructions; an ask never waits longer than these
 
-// EndedTap in one word: serial 32, reads 8, tap 3, end 3, owner 6, ms 10, and a bit that is always set.
+// EndedTap in one word: serial 32, reads 8, tap 4, end 3, owner 6, ms 10, and a bit that is always set.
 constexpr std::uint64_t kSet = std::uint64_t{1} << 63;
 
 }  // namespace
@@ -50,21 +50,67 @@ bool tap_key(Key key) noexcept {
   }
 }
 
+void GoodsPass::pressed(std::uint16_t owner, std::int64_t now_ms) noexcept {
+  if (owner == 0 || owner >= kTapOwners || now_ms < 0) {
+    return;
+  }
+  ++count_;
+  word_.store((static_cast<std::uint64_t>(now_ms + kGoodsMs) & kUntil) | (std::uint64_t{kGoodsChoices} << kChoicesAt) |
+                  (std::uint64_t{owner} << kOwnerAt) | (std::uint64_t{count_ & 0x3Fu} << kCountAt),
+              std::memory_order_seq_cst);
+}
+
+void GoodsPass::close(std::uint16_t owner) noexcept {
+  std::uint64_t word = word_.load(std::memory_order_seq_cst);
+  while (word != 0 && (owner == 0 || ((word >> kOwnerAt) & 0x3Fu) == owner) &&
+         !word_.compare_exchange_weak(word, 0, std::memory_order_seq_cst, std::memory_order_seq_cst)) {
+  }
+}
+
+std::uint64_t GoodsPass::press_for(std::uint16_t owner, std::int64_t now_ms) const noexcept {
+  const std::uint64_t word = word_.load(std::memory_order_seq_cst);
+  return word != 0 && ((word >> kOwnerAt) & 0x3Fu) == owner && now_ms < static_cast<std::int64_t>(word & kUntil)
+             ? press_of(word)
+             : 0;
+}
+
+bool GoodsPass::take_choice(std::uint64_t press, std::int64_t now_ms) noexcept {
+  std::uint64_t word = word_.load(std::memory_order_seq_cst);
+  for (;;) {
+    if (press == 0 || press_of(word) != press || now_ms >= static_cast<std::int64_t>(word & kUntil) ||
+        (word & kChoices) == 0) {
+      return false;
+    }
+    if (word_.compare_exchange_weak(word, word - (std::uint64_t{1} << kChoicesAt), std::memory_order_seq_cst,
+                                    std::memory_order_seq_cst)) {
+      return true;
+    }
+  }
+}
+
+void GoodsPass::give_back(std::uint64_t press) noexcept {
+  std::uint64_t word = word_.load(std::memory_order_seq_cst);
+  while (press != 0 && press_of(word) == press && ((word & kChoices) >> kChoicesAt) < kGoodsChoices &&
+         !word_.compare_exchange_weak(word, word + (std::uint64_t{1} << kChoicesAt), std::memory_order_seq_cst,
+                                      std::memory_order_seq_cst)) {
+  }
+}
+
 std::uint64_t ListTaps::pack(const EndedTap& ended) noexcept {
   return kSet | std::uint64_t{ended.serial} | (std::uint64_t{std::min<std::uint16_t>(ended.reads, 0xFF)} << 32) |
          (std::uint64_t{static_cast<std::uint8_t>(ended.tap)} << 40) |
-         (std::uint64_t{static_cast<std::uint8_t>(ended.end)} << 43) | (std::uint64_t{ended.owner & 0x3Fu} << 46) |
-         (std::uint64_t{std::min<std::uint16_t>(ended.ms, 0x3FF)} << 52);
+         (std::uint64_t{static_cast<std::uint8_t>(ended.end)} << 44) | (std::uint64_t{ended.owner & 0x3Fu} << 47) |
+         (std::uint64_t{std::min<std::uint16_t>(ended.ms, 0x3FF)} << 53);
 }
 
 EndedTap ListTaps::unpack(std::uint64_t word) noexcept {
   EndedTap out;
   out.serial = static_cast<std::uint32_t>(word);
   out.reads = static_cast<std::uint16_t>((word >> 32) & 0xFFu);
-  out.tap = static_cast<Tap>((word >> 40) & 0x7u);
-  out.end = static_cast<TapEnd>((word >> 43) & 0x7u);
-  out.owner = static_cast<std::uint16_t>((word >> 46) & 0x3Fu);
-  out.ms = static_cast<std::uint16_t>((word >> 52) & 0x3FFu);
+  out.tap = static_cast<Tap>((word >> 40) & 0xFu);
+  out.end = static_cast<TapEnd>((word >> 44) & 0x7u);
+  out.owner = static_cast<std::uint16_t>((word >> 47) & 0x3Fu);
+  out.ms = static_cast<std::uint16_t>((word >> 53) & 0x3FFu);
   return out;
 }
 
@@ -76,7 +122,7 @@ bool ListTaps::covered(const Capture& capture, std::uint16_t owner) noexcept {
 }
 
 TapAnswer ListTaps::ask(std::uint16_t owner, Tap tap, Key key, const Capture& capture, bool player, std::int64_t now_ms,
-                        std::uint32_t& serial) noexcept {
+                        std::uint32_t& serial, std::uint64_t press) noexcept {
   if (owner == 0 || owner >= kTapOwners || tap == Tap::none) {
     return TapAnswer::not_now;
   }
@@ -124,6 +170,7 @@ TapAnswer ListTaps::ask(std::uint16_t owner, Tap tap, Key key, const Capture& ca
     tap_ = tap;
     key_ = key;
     number_ = number;
+    press_ = press;
     clear_ = !player;
     reads_ = 0;
     asked_at_ = now_ms;
@@ -151,7 +198,7 @@ void ListTaps::finish(TapEnd end, std::int64_t now_ms, EndedTap& ended) noexcept
 }
 
 bool ListTaps::filter(std::uint8_t (&state)[256], const Capture& capture, bool others, std::int64_t now_ms,
-                      EndedTap& ended) noexcept {
+                      EndedTap& ended, std::uint64_t press) noexcept {
   if (!under_way()) {
     return false;  // nearly every read there is
   }
@@ -169,6 +216,9 @@ bool ListTaps::filter(std::uint8_t (&state)[256], const Capture& capture, bool o
       if ((holder.holds() && holder.owner != owner_) || (decides(tap_) && !kept) ||
           capture.held_back_for_another(owner_)) {
         finish(TapEnd::stopped, now_ms, ended);
+        over = true;
+      } else if (press_ != 0 && press_ != press) {
+        finish(player ? TapEnd::player : TapEnd::stopped, now_ms, ended);  // what the player gives closed it: say so
         over = true;
       } else if (player && settling) {
         clear_ = false;
